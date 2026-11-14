@@ -4,6 +4,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/delay.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -1549,7 +1550,8 @@ static int va_macro_probe(struct platform_device *pdev)
 	void __iomem *base;
 	u32 sample_rate = 0;
 	int ret;
-	int rpm_ret;
+	int rpm_ret = -EINVAL;
+	int macro_clk_enable_retries = 20;
 
 	va = devm_kzalloc(dev, sizeof(*va), GFP_KERNEL);
 	if (!va)
@@ -1635,8 +1637,14 @@ static int va_macro_probe(struct platform_device *pdev)
 	if (ret)
 		goto err;
 
-	rpm_ret = pm_runtime_resume_and_get(dev);
+	while (macro_clk_enable_retries--) {
+		rpm_ret = pm_runtime_resume_and_get(dev);
+		if (rpm_ret >= 0)
+			break;
+		msleep(100);
+	}
 	if (rpm_ret < 0) {
+		dev_err(dev, "Failed to enable va macro clock\n");
 		ret = rpm_ret;
 		goto err;
 	}
