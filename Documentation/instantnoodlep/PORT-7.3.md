@@ -23,11 +23,11 @@ Tracking issue: #16.
 | 4 | `7e5c7b1ce` | Gregor Sprint | 2026-11-20 | 1-base | `7afbbb3a1` | clean | arm64: dts: qcom: persist RTC offset in PM8150 SDAM2 |
 | 5 | `ea2f0aa9d` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record RTC fix merge and closed issue 3 in status |
 | 6 | `8ce0a4744` | sprintberlin | 2026-11-21 | 5-docs | - | pending | Merge pull request #5 from omnipha/docs/s10-standard |
-| 7 | `8cd047b96` | Gregor Sprint | 2026-11-21 | 2-defconfig | - | pending | arm64: configs: sm8250: enable devfreq thermal cooling for Adreno |
+| 7 | `8cd047b96` | Gregor Sprint | 2026-11-21 | 2-defconfig | `8764c4d88` | clean | arm64: configs: sm8250: enable devfreq thermal cooling for Adreno |
 | 8 | `f734656a5` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record GPU devfreq cooling fix merge and closed issue 1 |
-| 9 | `9763e16ad` | Gregor Sprint | 2026-11-21 | 2-defconfig | - | pending | arm64: configs: sm8250: enable per-task I/O accounting |
+| 9 | `9763e16ad` | Gregor Sprint | 2026-11-21 | 2-defconfig | `b5c43ebe1` | clean | arm64: configs: sm8250: enable per-task I/O accounting |
 | 10 | `391206d6a` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record per-task I/O accounting fix merge and closed issue 2 |
-| 11 | `b3c4a93fd` | Gregor Sprint | 2026-11-21 | 2-defconfig | - | pending | arm64: configs: sm8250: boot SDX55M modem on MHI and enable WWAN |
+| 11 | `b3c4a93fd` | Gregor Sprint | 2026-11-21 | 2-defconfig | `45a06bc84` | clean | arm64: configs: sm8250: boot SDX55M modem on MHI and enable WWAN |
 | 12 | `0fd7956ae` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record SDX55M modem fix merge and closed issue 4 |
 | 13 | `398cbb77e` | Gregor Sprint | 2026-11-21 | 3-drivers | - | pending | bus: mhi: host: add a Sahara image loader for flashless modems |
 | 14 | `36edc6c9f` | Gregor Sprint | 2026-11-22 | 1-base | `73b13ad76` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: use GIC MBI for PCIe2 MSIs |
@@ -36,7 +36,7 @@ Tracking issue: #16.
 | 17 | `8d36a4416` | Gregor Sprint | 2026-11-22 | 3-drivers | - | pending | bus: mhi: host: handle the command mode of the Sahara protocol |
 | 18 | `c1a3869ee` | Gregor Sprint | 2026-11-22 | 3-drivers | - | pending | bus: mhi: host: bound Sahara command mode switches |
 | 19 | `fd13b8006` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | bus: mhi: host: bound Sahara READ_DATA batches to sixteen buffers |
-| 20 | `d06f88df8` | Gregor Sprint | 2026-11-23 | 2-defconfig | - | pending | arm64: defconfig: enable MHI bus debugfs for the SDX55M boot trace |
+| 20 | `d06f88df8` | Gregor Sprint | 2026-11-23 | 2-defconfig | `0314acb29` | clean | arm64: defconfig: enable MHI bus debugfs for the SDX55M boot trace |
 | 21 | `200029a10` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add read-only MHI/Sahara boot trace script |
 | 22 | `21b7690ad` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: document the boot trace run and add --redact |
 | 23 | `4f49d0fc6` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add the reversible SDX55M input staging script |
@@ -46,7 +46,7 @@ Tracking issue: #16.
 | 27 | `d7e8dec8f` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: record Mission Mode result and add modem userspace notes |
 | 28 | `753e1e700` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: add the ModemManager patches and fix the reference pin |
 | 29 | `b004cf780` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: record modem registration with a matched firmware set |
-| 30 | `6c71d80b5` | Gregor Sprint | 2026-11-24 | 2-defconfig | - | pending | arm64: defconfig: enable RMNET for SDX55 MHI data |
+| 30 | `6c71d80b5` | Gregor Sprint | 2026-11-24 | 2-defconfig | `1c2437106` | clean | arm64: defconfig: enable RMNET for SDX55 MHI data |
 | 31 | `ac54a5c6c` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: instantnoodlep: record IPv4 mobile data over RMNET on one unit |
 | 32 | `0a4b33bc5` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: AGENTS: develop on main, feature branches only for larger issues |
 | 33 | `3f7ce1b5d` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: instantnoodlep: add verified boot-image recipe |
@@ -64,7 +64,7 @@ Tracking issue: #16.
 | 45 | `a5aef8083` | Timo | 2026-11-09 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Use the default sensor layout |
 | 46 | `e74b44556` | Timo | 2026-11-10 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Restore the MMC5603 direction |
 | 47 | `1947acccf` | Timo | 2026-11-10 | 3-drivers | - | pending | misc: fastrpc: Do not restart invocations when the system suspends |
-| 48 | `a6e6be330` | Gregor Sprint | 2026-11-25 | 2-defconfig | - | pending | arm64: defconfig: enable CONFIG_QCOM_ONEPLUS_SENSOR_DEVINFO |
+| 48 | `a6e6be330` | Gregor Sprint | 2026-11-25 | 2-defconfig | `0b219895b` | clean | arm64: defconfig: enable CONFIG_QCOM_ONEPLUS_SENSOR_DEVINFO |
 | 49 | `0f8410266` | Gregor Sprint | 2026-11-27 | 5-docs | - | pending | Documentation: instantnoodlep: document measured SSC sensor status and architecture |
 | 50 | `2620e8e64` | Gregor Sprint | 2026-11-27 | 3-drivers | - | pending | soc: qcom: oneplus-sensor-devinfo: honor sources-per-sensor layout from device tree |
 | 51 | `a9a912406` | Gregor Sprint | 2026-11-27 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: specify 2 sources per sensor |
