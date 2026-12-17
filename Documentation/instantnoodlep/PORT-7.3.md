@@ -29,20 +29,20 @@ Tracking issue: #16.
 | 10 | `391206d6a` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record per-task I/O accounting fix merge and closed issue 2 |
 | 11 | `b3c4a93fd` | Gregor Sprint | 2026-11-21 | 2-defconfig | `45a06bc84` | clean | arm64: configs: sm8250: boot SDX55M modem on MHI and enable WWAN |
 | 12 | `0fd7956ae` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record SDX55M modem fix merge and closed issue 4 |
-| 13 | `398cbb77e` | Gregor Sprint | 2026-11-21 | 3-drivers | - | pending | bus: mhi: host: add a Sahara image loader for flashless modems |
+| 13 | `398cbb77e` | Gregor Sprint | 2026-11-21 | 3-drivers | `3a5b31efb` | adapted | bus: mhi: host: add a Sahara image loader for flashless modems |
 | 14 | `36edc6c9f` | Gregor Sprint | 2026-11-22 | 1-base | `73b13ad76` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: use GIC MBI for PCIe2 MSIs |
 | 15 | `e3ca1e7cc` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | dt-bindings: arm: qcom: Add OPPO Find X3 Neo |
 | 16 | `48f7cab4c` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | arm64: dts: qcom: Add experimental OPPO Find X3 Neo |
-| 17 | `8d36a4416` | Gregor Sprint | 2026-11-22 | 3-drivers | - | pending | bus: mhi: host: handle the command mode of the Sahara protocol |
-| 18 | `c1a3869ee` | Gregor Sprint | 2026-11-22 | 3-drivers | - | pending | bus: mhi: host: bound Sahara command mode switches |
-| 19 | `fd13b8006` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | bus: mhi: host: bound Sahara READ_DATA batches to sixteen buffers |
+| 17 | `8d36a4416` | Gregor Sprint | 2026-11-22 | 3-drivers | `24d4f5319` | clean | bus: mhi: host: handle the command mode of the Sahara protocol |
+| 18 | `c1a3869ee` | Gregor Sprint | 2026-11-22 | 3-drivers | `2f28310c3` | clean | bus: mhi: host: bound Sahara command mode switches |
+| 19 | `fd13b8006` | Gregor Sprint | 2026-11-23 | 3-drivers | `98158dbda` | clean | bus: mhi: host: bound Sahara READ_DATA batches to sixteen buffers |
 | 20 | `d06f88df8` | Gregor Sprint | 2026-11-23 | 2-defconfig | `0314acb29` | clean | arm64: defconfig: enable MHI bus debugfs for the SDX55M boot trace |
 | 21 | `200029a10` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add read-only MHI/Sahara boot trace script |
 | 22 | `21b7690ad` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: document the boot trace run and add --redact |
 | 23 | `4f49d0fc6` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add the reversible SDX55M input staging script |
 | 24 | `f83a9642c` | Gregor Sprint | 2026-11-23 | 1-base | `149be492d` | adapted | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: hog the AP2MDM GPIOs |
-| 25 | `e6d0deff9` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | mhi: host: add the EFS channel pair to the flashless SDX55M profile |
-| 26 | `1a8787818` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | mhi: host: collect the SDX55M RAM dump into the local devcoredump |
+| 25 | `e6d0deff9` | Gregor Sprint | 2026-11-23 | 3-drivers | `7885fe20d` | clean | mhi: host: add the EFS channel pair to the flashless SDX55M profile |
+| 26 | `1a8787818` | Gregor Sprint | 2026-11-23 | 3-drivers | `9400087c1` | clean | mhi: host: collect the SDX55M RAM dump into the local devcoredump |
 | 27 | `d7e8dec8f` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: record Mission Mode result and add modem userspace notes |
 | 28 | `753e1e700` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: add the ModemManager patches and fix the reference pin |
 | 29 | `b004cf780` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: record modem registration with a matched firmware set |
@@ -54,33 +54,33 @@ Tracking issue: #16.
 | 35 | `5362269f6` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: instantnoodlep: add clean-room SDX55 QMI LOC GNSS client and record measurements |
 | 36 | `3c4e900f8` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: instantnoodlep: document ModemManager native GNSS and fallback path |
 | 37 | `67a4e6bae` | Gregor Sprint | 2026-11-25 | 5-docs | - | pending | docs: instantnoodlep: correct GNSS boot ID and clarify runtime state |
-| 38 | `1a82b8dbd` | Timo | 2026-10-25 | 3-drivers | - | pending | dt-bindings: soc: qcom: Add OnePlus sensor device info |
-| 39 | `953bf236c` | Timo | 2026-10-25 | 3-drivers | - | pending | soc: qcom: Add OnePlus sensor device info driver |
-| 40 | `66b0b5c67` | Timo | 2026-10-25 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Add sensor device info |
-| 41 | `ab2fb6b86` | Timo | 2026-11-08 | 3-drivers | - | pending | soc: qcom: oneplus-sensor-devinfo: Let the device tree fix the layout |
-| 42 | `bdccb8106` | Timo | 2026-11-08 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Fix the magnetometer |
-| 43 | `ea0633006` | Roman Kuraev | 2026-11-09 | 3-drivers | - | pending | soc: qcom: oneplus-sensor-devinfo: support the legacy SMEM layout |
-| 44 | `408ad2fbc` | Timo | 2026-11-09 | 3-drivers | - | pending | soc: qcom: oneplus-sensor-devinfo: Take the layout from the item size |
-| 45 | `a5aef8083` | Timo | 2026-11-09 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Use the default sensor layout |
-| 46 | `e74b44556` | Timo | 2026-11-10 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Restore the MMC5603 direction |
-| 47 | `1947acccf` | Timo | 2026-11-10 | 3-drivers | - | pending | misc: fastrpc: Do not restart invocations when the system suspends |
+| 38 | `1a82b8dbd` | Timo | 2026-10-25 | 3-drivers | `d99b1c14f` | adapted | dt-bindings: soc: qcom: Add OnePlus sensor device info |
+| 39 | `953bf236c` | Timo | 2026-10-25 | 3-drivers | `5add09fbf` | adapted | soc: qcom: Add OnePlus sensor device info driver |
+| 40 | `66b0b5c67` | Timo | 2026-10-25 | 3-drivers | `91a89ad95` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Add sensor device info |
+| 41 | `ab2fb6b86` | Timo | 2026-11-08 | 3-drivers | `0f4640e61` | clean | soc: qcom: oneplus-sensor-devinfo: Let the device tree fix the layout |
+| 42 | `bdccb8106` | Timo | 2026-11-08 | 3-drivers | `b637cf6a7` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Fix the magnetometer |
+| 43 | `ea0633006` | Roman Kuraev | 2026-11-09 | 3-drivers | `02b4e90af` | clean | soc: qcom: oneplus-sensor-devinfo: support the legacy SMEM layout |
+| 44 | `408ad2fbc` | Timo | 2026-11-09 | 3-drivers | `06f38c7e0` | clean | soc: qcom: oneplus-sensor-devinfo: Take the layout from the item size |
+| 45 | `a5aef8083` | Timo | 2026-11-09 | 3-drivers | `452f44415` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Use the default sensor layout |
+| 46 | `e74b44556` | Timo | 2026-11-10 | 3-drivers | `aa12c6f77` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: Restore the MMC5603 direction |
+| 47 | `1947acccf` | Timo | 2026-11-10 | 3-drivers | `2c541a34d` | adapted | misc: fastrpc: Do not restart invocations when the system suspends |
 | 48 | `a6e6be330` | Gregor Sprint | 2026-11-25 | 2-defconfig | `0b219895b` | clean | arm64: defconfig: enable CONFIG_QCOM_ONEPLUS_SENSOR_DEVINFO |
 | 49 | `0f8410266` | Gregor Sprint | 2026-11-27 | 5-docs | - | pending | Documentation: instantnoodlep: document measured SSC sensor status and architecture |
-| 50 | `2620e8e64` | Gregor Sprint | 2026-11-27 | 3-drivers | - | pending | soc: qcom: oneplus-sensor-devinfo: honor sources-per-sensor layout from device tree |
-| 51 | `a9a912406` | Gregor Sprint | 2026-11-27 | 3-drivers | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: specify 2 sources per sensor |
+| 50 | `2620e8e64` | Gregor Sprint | 2026-11-27 | 3-drivers | `6ecfbf1e0` | clean | soc: qcom: oneplus-sensor-devinfo: honor sources-per-sensor layout from device tree |
+| 51 | `a9a912406` | Gregor Sprint | 2026-11-27 | 3-drivers | `b4a37292e` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: specify 2 sources per sensor |
 | 52 | `7ee2154b2` | Gregor Sprint | 2026-11-27 | 5-docs | - | pending | Documentation: instantnoodlep: document MMC5603 magnetometer live verification and fix |
 | 53 | `0b0656221` | Gregor Sprint | 2026-11-27 | 5-docs | - | pending | Documentation: instantnoodlep: document post-reboot sensor verification and persistence |
 | 54 | `0335ac086` | Gregor Sprint | 2026-11-29 | 5-docs | - | pending | Documentation: instantnoodlep: document modem autostart and Wi-Fi/cellular failover |
 | 55 | `332bf2fdc` | Gregor Sprint | 2026-11-29 | 5-docs | - | pending | docs: instantnoodlep: add SDX55M runtime-PM udev rule and MM/NM sleep packages |
-| 56 | `985739ddb` | Gregor Sprint | 2026-11-29 | 3-drivers | - | pending | power: supply: qcom_pm8150b_charger: add USB-A fallback detection and analog charge termination |
-| 57 | `0b8494b9d` | Gregor Sprint | 2026-11-29 | 3-drivers | - | pending | arm64: dts: qcom: add PM8150B usbin-src-change IRQ and instantnoodlep charger power-supply |
+| 56 | `985739ddb` | Gregor Sprint | 2026-11-29 | 3-drivers | `69e793a2e` | adapted | power: supply: qcom_pm8150b_charger: add USB-A fallback detection and analog charge termination |
+| 57 | `0b8494b9d` | Gregor Sprint | 2026-11-29 | 3-drivers | `07e2fa541` | clean | arm64: dts: qcom: add PM8150B usbin-src-change IRQ and instantnoodlep charger power-supply |
 | 58 | `36a14419f` | Gregor Sprint | 2026-11-29 | 5-docs | - | pending | Documentation: instantnoodlep: document charging baseline measurements and PM8150B driver adaptation |
-| 59 | `130c49287` | Gregor Sprint | 2026-11-29 | 3-drivers | - | pending | PCI: qcom / bus: mhi: add endpoint wakeup support and preserve PCIe link during WoWLAN |
-| 60 | `11de916f1` | Gregor Sprint | 2026-11-29 | 3-drivers | - | pending | wifi: ath11k: support Wake-on-WLAN for QCA6390 over PCIe across system sleep |
+| 59 | `130c49287` | Gregor Sprint | 2026-11-29 | 3-drivers | `75d07becb` | clean | PCI: qcom / bus: mhi: add endpoint wakeup support and preserve PCIe link during WoWLAN |
+| 60 | `11de916f1` | Gregor Sprint | 2026-11-29 | 3-drivers | `98af1dff2` | clean | wifi: ath11k: support Wake-on-WLAN for QCA6390 over PCIe across system sleep |
 | 61 | `b51fdca4b` | Gregor Sprint | 2026-11-29 | 5-docs | - | pending | docs: instantnoodlep: add NetworkManager WoWLAN connection preservation patch |
 | 62 | `5e1f21f94` | Gregor Sprint | 2026-11-29 | 5-docs | - | pending | Documentation: instantnoodlep: document QCA6390 Wake-on-WLAN baseline measurements and driver adaptation |
 | 63 | `ad3296cca` | Gregor Sprint | 2026-11-30 | 5-docs | - | pending | Documentation: instantnoodlep: document PM8150B float voltage verification and register measurements |
-| 64 | `73a45a46b` | Gregor Sprint | 2026-11-30 | 3-drivers | - | pending | power: supply: qcom_pm8150b_charger: enforce charging safety policy and JEITA thermal zones |
-| 65 | `1ba19fcbc` | Gregor Sprint | 2026-12-02 | 3-drivers | - | pending | bus: mhi / PCI: qcom: log failure registers and add link-recovery variants |
+| 64 | `73a45a46b` | Gregor Sprint | 2026-11-30 | 3-drivers | `b56552e3c` | adapted | power: supply: qcom_pm8150b_charger: enforce charging safety policy and JEITA thermal zones |
+| 65 | `1ba19fcbc` | Gregor Sprint | 2026-12-02 | 3-drivers | `aff3346e3` | clean | bus: mhi / PCI: qcom: log failure registers and add link-recovery variants |
 | 66 | `a01a3d67b` | Gregor Sprint | 2026-12-02 | 5-docs | - | pending | docs: instantnoodlep: add sdx55-modem-health reporter for modem-dead vs sim-missing |
 | 67 | `c417c988e` | Gregor Sprint | 2026-12-02 | 5-docs | - | pending | docs: instantnoodlep: document SDX55M diagnostics, test plan, and staged boot image (#15) |
