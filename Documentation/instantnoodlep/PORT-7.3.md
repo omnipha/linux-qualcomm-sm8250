@@ -31,8 +31,8 @@ Tracking issue: #16.
 | 12 | `0fd7956ae` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record SDX55M modem fix merge and closed issue 4 |
 | 13 | `398cbb77e` | Gregor Sprint | 2026-11-21 | 3-drivers | `3a5b31efb` | adapted | bus: mhi: host: add a Sahara image loader for flashless modems |
 | 14 | `36edc6c9f` | Gregor Sprint | 2026-11-22 | 1-base | `73b13ad76` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: use GIC MBI for PCIe2 MSIs |
-| 15 | `e3ca1e7cc` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | dt-bindings: arm: qcom: Add OPPO Find X3 Neo |
-| 16 | `48f7cab4c` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | arm64: dts: qcom: Add experimental OPPO Find X3 Neo |
+| 15 | `e3ca1e7cc` | Gregor Sprint | 2026-11-22 | 4-oppo | `811770a4d` | clean | dt-bindings: arm: qcom: Add OPPO Find X3 Neo |
+| 16 | `48f7cab4c` | Gregor Sprint | 2026-11-22 | 4-oppo | `42d9d00fd` | clean | arm64: dts: qcom: Add experimental OPPO Find X3 Neo |
 | 17 | `8d36a4416` | Gregor Sprint | 2026-11-22 | 3-drivers | `24d4f5319` | clean | bus: mhi: host: handle the command mode of the Sahara protocol |
 | 18 | `c1a3869ee` | Gregor Sprint | 2026-11-22 | 3-drivers | `2f28310c3` | clean | bus: mhi: host: bound Sahara command mode switches |
 | 19 | `fd13b8006` | Gregor Sprint | 2026-11-23 | 3-drivers | `98158dbda` | clean | bus: mhi: host: bound Sahara READ_DATA batches to sixteen buffers |
