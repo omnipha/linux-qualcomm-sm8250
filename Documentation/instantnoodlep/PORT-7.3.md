@@ -17,10 +17,10 @@ Tracking issue: #16.
 
 | # | Source | Author | Date | Group | Ported | Status | Subject / Notes |
 |---|---|---|---|---|---|---|---|
-| 1 | `f5dd52d91` | Gregor Sprint | 2026-11-14 | 1-base | - | pending | media: i2c: imx471: drop executable file mode |
-| 2 | `b56ee7a86` | Gregor Sprint | 2026-11-15 | 1-base | - | pending | sm8250: enable OnePlus focus and built-in panel |
+| 1 | `f5dd52d91` | Gregor Sprint | 2026-11-14 | 1-base | `ccf5257d7` | adapted | media: i2c: imx471: drop executable file mode |
+| 2 | `b56ee7a86` | Gregor Sprint | 2026-11-15 | 1-base | `c5f5ae794` | clean | sm8250: enable OnePlus focus and built-in panel |
 | 3 | `15c98917a` | Gregor Sprint | 2026-11-20 | 5-docs | - | pending | Documentation: add device table, OnePlus 8 Pro status and repo rules |
-| 4 | `7e5c7b1ce` | Gregor Sprint | 2026-11-20 | 1-base | - | pending | arm64: dts: qcom: persist RTC offset in PM8150 SDAM2 |
+| 4 | `7e5c7b1ce` | Gregor Sprint | 2026-11-20 | 1-base | `7afbbb3a1` | clean | arm64: dts: qcom: persist RTC offset in PM8150 SDAM2 |
 | 5 | `ea2f0aa9d` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record RTC fix merge and closed issue 3 in status |
 | 6 | `8ce0a4744` | sprintberlin | 2026-11-21 | 5-docs | - | pending | Merge pull request #5 from omnipha/docs/s10-standard |
 | 7 | `8cd047b96` | Gregor Sprint | 2026-11-21 | 2-defconfig | - | pending | arm64: configs: sm8250: enable devfreq thermal cooling for Adreno |
@@ -30,7 +30,7 @@ Tracking issue: #16.
 | 11 | `b3c4a93fd` | Gregor Sprint | 2026-11-21 | 2-defconfig | - | pending | arm64: configs: sm8250: boot SDX55M modem on MHI and enable WWAN |
 | 12 | `0fd7956ae` | Gregor Sprint | 2026-11-21 | 5-docs | - | pending | docs: record SDX55M modem fix merge and closed issue 4 |
 | 13 | `398cbb77e` | Gregor Sprint | 2026-11-21 | 3-drivers | - | pending | bus: mhi: host: add a Sahara image loader for flashless modems |
-| 14 | `36edc6c9f` | Gregor Sprint | 2026-11-22 | 1-base | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: use GIC MBI for PCIe2 MSIs |
+| 14 | `36edc6c9f` | Gregor Sprint | 2026-11-22 | 1-base | `73b13ad76` | clean | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: use GIC MBI for PCIe2 MSIs |
 | 15 | `e3ca1e7cc` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | dt-bindings: arm: qcom: Add OPPO Find X3 Neo |
 | 16 | `48f7cab4c` | Gregor Sprint | 2026-11-22 | 4-oppo | - | pending | arm64: dts: qcom: Add experimental OPPO Find X3 Neo |
 | 17 | `8d36a4416` | Gregor Sprint | 2026-11-22 | 3-drivers | - | pending | bus: mhi: host: handle the command mode of the Sahara protocol |
@@ -40,7 +40,7 @@ Tracking issue: #16.
 | 21 | `200029a10` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add read-only MHI/Sahara boot trace script |
 | 22 | `21b7690ad` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: document the boot trace run and add --redact |
 | 23 | `4f49d0fc6` | Gregor Sprint | 2026-11-23 | 5-docs | - | pending | docs: instantnoodlep: add the reversible SDX55M input staging script |
-| 24 | `f83a9642c` | Gregor Sprint | 2026-11-23 | 1-base | - | pending | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: hog the AP2MDM GPIOs |
+| 24 | `f83a9642c` | Gregor Sprint | 2026-11-23 | 1-base | `149be492d` | adapted | arm64: dts: qcom: sm8250-oneplus-instantnoodlep: hog the AP2MDM GPIOs |
 | 25 | `e6d0deff9` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | mhi: host: add the EFS channel pair to the flashless SDX55M profile |
 | 26 | `1a8787818` | Gregor Sprint | 2026-11-23 | 3-drivers | - | pending | mhi: host: collect the SDX55M RAM dump into the local devcoredump |
 | 27 | `d7e8dec8f` | Gregor Sprint | 2026-11-24 | 5-docs | - | pending | docs: instantnoodlep: record Mission Mode result and add modem userspace notes |
