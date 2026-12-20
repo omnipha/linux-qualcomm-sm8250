@@ -1261,4 +1261,92 @@ No SSIDs, BSSIDs, or credentials are recorded or committed.
     coord=109 frames=109 read_all=0 read_err=0 clear_ok=116 clear_err=0
     max_left=0`.
 
+## 2026-12-20 (18:25–18:41 UTC) — Session 3: Wi-Fi route race fix, reboot-verified unlock, 10-min 90 Hz, and USB `soft_connect` persistence
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`timeout 60`, `reboot bootloader` between boots; no boot-critical flashes).
+Kernel: `7.3.9-g2ba045403740 #18 SMP PREEMPT Sun Dec 20 19:00:07 CET 2026`
+(`boot-touch-drain-2ba045403.img`, SHA-256
+`00edaf3673c4c2d7f617e638dfdb46941c724d1c9bd9fb99c8c565b17f806875`).
+No SSIDs, BSSIDs, MACs, or credentials are recorded or committed.
+Touch (`#24`) is closed per owner confirmation (not re-tested here).
+
+### Wi-Fi persistence & `mb014-usb-net.sh` rescue-route metric fix
+
+- Existing pre-configured NetworkManager Wi-Fi profile (`0600`, `349` B,
+  `autoconnect=yes`, `autoconnect-priority=10`, `ipv4.route-metric=400`,
+  `ipv6.route-metric=400`) was left completely untouched (no recreation or
+  duplication).
+- **Boot race found & fixed**: on the pre-fix boot, `mb014-usb-net.service`
+  ran before `wlp1s0` finished associating (`t=7.71 s`) and installed
+  `default via 172.16.42.2 dev usb0` at **metric `0`**, beating Wi-Fi's
+  `metric 400` default route (and exiting early before `dnsmasq` /
+  `DEBIAN-PERSISTENT-READY` when Wi-Fi happened to be up first).
+- Updated `/usr/local/sbin/mb014-usb-net.sh` (backup at
+  `/root/mb014-usb-net.sh.bak`, syntax checked with `sh -n`, re-run
+  idempotency verified) to delete any metric-`0` `usb0` default route and
+  install `default via 172.16.42.2 dev "$IFACE" metric 1000` as rescue-only
+  fallback (never exiting early before `dnsmasq` / ready marker).
+- **Verified across one clean reboot** (`reboot-mode bootloader` ->
+  `fastboot reboot bootloader`, devnum `125 -> 126` in `7 s` ->
+  `fastboot boot`, `OKAY 2.556 s / 0.092 s`, NCM in `6 s`, SSH in `2 s`):
+  - `systemctl is-system-running = running`, `mb014-net-watchdog.service`
+    `Result=success` / `ExecMainStatus=0` (disarmed at `t=7.53 s`),
+    `/sys/fs/pstore` empty.
+  - Same single NM Wi-Fi profile UUID persisted; `wlp1s0` auto-associated at
+    `t=7.71 s` (`connected`).
+  - `ip -4 route show`: Wi-Fi `metric 400` active default route; `usb0`
+    `metric 1000` rescue-only fallback; `ip route get 1.1.1.1` routed via
+    `wlp1s0` at boot and at every 60 s sample through `t=603.6 s`.
+  - `ping -c 3 -W 3 1.1.1.1`: `3/3`, `0%` loss, `19.7 / 58.3 / 127.4 ms`;
+    DNS (`deb.debian.org`) resolved cleanly.
+  - Note: observed `wlp1s0` `power_save: on` (left unchanged to avoid editing
+    the existing NM profile); LAN `ping` to host over Wi-Fi saw elevated
+    RTT (`613–1752 ms`) at `-75 dBm`.
+
+### Unlocked boot, 10-min idle non-relock, & 90 Hz panel stability
+
+- Compiled gschema override (`99_cph2207-nolock.gschema.override`, all 5 keys)
+  and `/usr/libexec/deck --unlocked` persisted across reboot.
+- `org.gnome.ScreenSaver.GetActive` returned **`(false,)`** immediately after
+  boot and at every 60 s sample through **`t=603.6 s`**.
+- Screenshots visually verified unlocked `deck` home (Wi-Fi icon up, clock
+  updated post-NTP, no lock screen, no PIN prompt):
+  `/root/shot-s3-boot.png` (`22K`, `19:59` pre-NTP),
+  `/root/shot-s3-idle2m.png` (`22K`, `18:31`),
+  `/root/shot-s3-idle10m.png` (`23K`, `18:39`). (Kept off git.)
+- **10-min 90 Hz DSI stability (`/root/s3-stability-10m.log`, `603.6 s`,
+  11 samples @ `60 s`)**:
+  - `keel.ini` `DSI-1`: `mode = 1080x2400@90Hz`.
+  - `baseline_err_lines=12` (pre-pivot `ramoops`/cmdline strings, early
+    `DSI PLL(0)` `clk_core_disable`/`unprepare` warnings at `0.51 s`, and
+    pre-rootfs `a650_sqe.fw` load attempt before success at `4.24 s`).
+  - **`new_errs=0` at every sample** (no new `dmesg` lines after `14.31 s`;
+    zero GPU hangchecks/faults, zero DSI/DPU/I2C/touch/Wi-Fi errors).
+  - `ui=active`, `dsi=enabled`, `pclk0=87047852`, `byte0=65285888`, `bl=400`,
+    `rbbm-status=0x00000000`, `last-fence == retired-fence`
+    (`4294967159 -> 4294967174`), `udc=configured`, `def_dev=wlp1s0`.
+
+### USB gadget (`usb0` NCM) disconnect/reconnect persistence (`soft_connect`)
+
+- Tested `/sys/class/udc/a600000.usb/soft_connect` (`disconnect`, `3 s`,
+  `connect`, `5 s`; log `/root/s3-usb-replug-sim.log`):
+  - **PRE**: `18d1:d001` (`devnum=127`), `udc_state=configured`, `usb0`
+    `172.16.42.1/24` `UP`, `dnsmasq` PID `426`, host `172.16.42.2/24`
+    (`valid_lft 3628123s`, prior initramfs lease).
+  - **DISCONNECTED**: host dropped `18d1:d001`; `udc_state=not attached`,
+    `usb0` `NO-CARRIER` `DOWN` while keeping `172.16.42.1/24` and `dnsmasq`
+    PID `426` alive; `usb0` route marked `linkdown`; `wlp1s0` default route
+    untouched.
+  - **RECONNECTED**: host re-enumerated `18d1:d001` (`devnum=002`) in `3 s`;
+    `dnsmasq` PID `426` issued a fresh 12 h DHCP lease (`DHCPDISCOVER` ->
+    `DHCPOFFER` -> `DHCPREQUEST` -> `DHCPACK` at `18:40:37`, host
+    `valid_lft 43198s`, lease persisted in `/run/dnsmasq/usb0.leases`);
+    `udc_state=configured`, `usb0` `UP`, `172.16.42.1/24` intact, `wlp1s0`
+    `metric 400` still default route, `usb0` `metric 1000` rescue restored,
+    SSH reconnected cleanly.
+- **Not tested remotely**: physical USB-C cable unplug/replug (VBUS/CC/PHY
+  hardware path requires physical access).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
