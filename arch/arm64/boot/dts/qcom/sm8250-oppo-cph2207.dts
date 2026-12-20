@@ -198,11 +198,163 @@
 			regulator-max-microvolt = <880000>;
 		};
 
+		/* DTB 12 regulator-pm8150-l9 (0x124f80); mdss_dsi_ctrl0 vdda-1p2. */
+		vreg_l9a_1p2: ldo9 {
+			regulator-name = "pm8150_l9";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+		};
+
 		vreg_l12a_1p8: ldo12 {
 			regulator-name = "pm8150_l12";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
 		};
+
+		/* DTB 12 regulator-pm8150-l13 (0x2de600); DTBO 26 frag@41 DVT vci. */
+		vreg_l13a_3p008: ldo13 {
+			regulator-name = "pm8150_l13";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+		};
+
+		/* DTB 12 regulator-pm8150-l14 (init 0x1b7740); DTBO 26 vddio. */
+		vreg_l14a_1p8: ldo14 {
+			regulator-name = "pm8150_l14";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm8150l-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		/* DTB 12 regulator-pm8150a-l2 (init 0x111700); DTBO 26 vout. */
+		vreg_l2c_1p12: ldo2 {
+			regulator-name = "pm8150a_l2";
+			regulator-min-microvolt = <1120000>;
+			regulator-max-microvolt = <1120000>;
+		};
+
+		/* DTB 12 regulator-pm8150a-l11 (init 0x2dc6c0); DTBO 26 EVT vdd. */
+		vreg_l11c_3p0: ldo11 {
+			regulator-name = "pm8150a_l11";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	/* DTB 12 qcom,mdss_dsi_ctrl0@ae94000: vdda-1p2-supply = <0x68> (L9A). */
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	display_panel: panel@0 {
+		/* DTBO 26 frag@38/39: AMB655XL08 (binding draft, unverified). */
+		compatible = "oppo,amb655xl08";
+		reg = <0>;
+
+		/* DTBO 26 frag@38/39: qcom,mdss-pan-physical-{width,height}. */
+		width-mm = <68>;
+		height-mm = <152>;
+
+		/* DTBO 26: reset-gpio <&tlmm 0x4b 0>, reset-seq <1 10 0 10 1 10>. */
+		reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;
+		vddio-supply = <&vreg_l14a_1p8>;
+		/*
+		 * EVT (frag@38) uses vdd=L11C (3.0 V); DVT (frag@39) replaces
+		 * vdd with vci=L13A (3.008 V).
+		 */
+		vdd-supply = <&vreg_l11c_3p0>;
+		vout-supply = <&vreg_l2c_1p12>;
+		pinctrl-0 = <&panel_reset_default &panel_vout_default
+			     &panel_avdd_default &panel_vsync>;
+		pinctrl-1 = <&panel_reset_suspend &panel_vout_suspend &panel_vsync>;
+		pinctrl-names = "default", "sleep";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	/* DTBO 26 frag@38/39: qcom,mdss-dsi-lane-map = "lane_map_0123". */
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	/* DTB 12 qcom,mdss_dsi_phy0@ae94400: vdda-0p9-supply = <0x67> (L5A). */
+	vdds-supply = <&vreg_l5a_0p88>;
+	status = "okay";
+};
+
+&tlmm {
+	/*
+	 * DTBO 26 frag@40: display_panel_avdd_default (gpio61, output-high).
+	 * UNVERIFIED: frag@41 display_gpio_regulator@1 (5.5 V, boot-on) has
+	 * no gpio property; confirm on hardware whether gpio61 enables AVDD.
+	 */
+	panel_avdd_default: panel-avdd-default-state {
+		pins = "gpio61";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	/* DTB 12 pmx_sde/sde_dsi_active (gpio75, drv 8, bias-disable). */
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	/* DTB 12 pmx_sde/sde_dsi_suspend (gpio75, drv 2, bias-pull-down). */
+	panel_reset_suspend: panel-reset-suspend-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	/*
+	 * DTB 12 pmx_sde/panel_vout_active (gpio8, drv 8, bias-disable).
+	 * UNVERIFIED: output-high follows sm8250-oneplus-common.dtsi (absent
+	 * from stock dtb12 panel_vout_active; DTBO 26 sets panel-vout-gpio=8).
+	 */
+	panel_vout_default: panel-vout-default-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	/* DTB 12 pmx_sde/panel_vout_suspend (gpio8, drv 2, bias-pull-down). */
+	panel_vout_suspend: panel-vout-suspend-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	/* DTB 12 pmx_sde_te/sde_te_{active,suspend} (gpio66, mdp_vsync). */
+	panel_vsync: panel-vsync-state {
+		pins = "gpio66";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 };
 

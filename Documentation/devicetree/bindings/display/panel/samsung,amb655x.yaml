@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/samsung,amb655x.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+# DRAFT ONLY (staged outside repo pending #10/#19/#20 hardware verification).
+# Reconciles existing samsung,amb655x (OnePlus 8T / kebab) and draft
+# oppo,amb655xl08 (OPPO Find X3 Neo / CPH2207, DTBO 26 fragment@38/39).
+# Open item: verify EVT vdd-supply (pm8150a_l11, 3.0 V) vs DVT vci-supply
+# (pm8150_l13, 3.008 V) and optional AVDD fixed regulator before upstreaming.
+
+title: Samsung AMB655x / AMB655XL08 AMOLED DSC DSI Panel
+
+maintainers:
+  - Robert Oscilowski <drgitx@gmail.com>
+
+description: |
+  Samsung AMB655x family FHD+ (1080x2400) command-mode DSC 1.1 MIPI DSI AMOLED
+  panels used on OnePlus 8T (samsung,amb655x, 60/120 Hz) and OPPO Find X3 Neo
+  (oppo,amb655xl08, 60/90 Hz).
+
+properties:
+  compatible:
+    enum:
+      - samsung,amb655x
+      - oppo,amb655xl08
+
+  reg:
+    maxItems: 1
+
+  reset-gpios: true
+  port: true
+  width-mm: true
+  height-mm: true
+
+  vdd-supply:
+    description: Analog/core 3.0 V supply (pm8150a_l11 on OnePlus 8T and CPH2207 EVT)
+
+  vddio-supply:
+    description: Logic I/O 1.8 V supply (pm8150_l14)
+
+  vout-supply:
+    description: Auxiliary 1.12 V panel supply (pm8150a_l2 on CPH2207)
+
+required:
+  - compatible
+  - reg
+  - reset-gpios
+  - vdd-supply
+  - vddio-supply
+  - port
+
+allOf:
+  - $ref: panel-common.yaml#
+  - if:
+      properties:
+        compatible:
+          const: oppo,amb655xl08
+    then:
+      required:
+        - vout-supply
+    else:
+      properties:
+        vout-supply: false
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "oppo,amb655xl08";
+            reg = <0>;
+
+            reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;
+            vddio-supply = <&vreg_l14a_1p8>;
+            vdd-supply = <&vreg_l11c_3p0>;
+            vout-supply = <&vreg_l2c_1p12>;
+
+            port {
+                panel_in: endpoint {
+                    remote-endpoint = <&mdss_dsi0_out>;
+                };
+            };
+        };
+    };
+...
