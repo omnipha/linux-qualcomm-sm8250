@@ -1200,7 +1200,65 @@ under `/root/` (ext4).
   (`0x45`) non-zero values if rate above native `~180 Hz` is desired.
 - `#23` Wi-Fi authenticated `iperf3` LAN throughput test (runtime credentials
   only, never committed; `iperf3` is installed on-device, absent on host).
-- `#24` physical button press test and setting a non-locked user/password for
-  `deck` lockscreen unlock (not done here).
+- `#24` physical button press test.
+
+## 2026-12-20 (18:09–18:21 UTC) — `#24` no-lock-screen boot verified + `#20` 10-min 90 Hz stability (`2ba045403`)
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`timeout 60`, `reboot bootloader` between boots; `abl`/`ocdt`/`xbl`/`vbmeta`/
+`dtbo`/`boot`/GPT untouched, backups verified).
+Kernel: `7.3.9-g2ba045403740 #18 SMP PREEMPT Sun Dec 20 19:00:07 CET 2026`
+(`boot-touch-drain-2ba045403.img`, SHA-256
+`00edaf3673c4c2d7f617e638dfdb46941c724d1c9bd9fb99c8c565b17f806875`).
+No SSIDs, BSSIDs, or credentials are recorded or committed.
+
+### `#24` — Persistent lock-screen removal (no binary patching)
+
+- Checked `deck/src/{main,lockscreen,screen-saver-manager}.c`:
+  - `deck --unlocked` (`-U`) skips `phosh_shell_lock()` at startup.
+  - `org.gnome.desktop.screensaver lock-enabled=false` prevents idle/power-button
+    `SetActive` calls from locking (`screen_saver_set_active(self, TRUE,
+    self->lock_enabled)`).
+  - `mobi.phosh.shell.lockscreen require-unlock=false` hides the PIN/password
+    box even if an explicit D-Bus `org.gnome.ScreenSaver.Lock` call occurs.
+- Installed on `/dev/sda11`:
+  - `/usr/local/sbin/omnipha-ui-start.sh`: updated to
+    `exec /usr/libexec/deck --unlocked >/tmp/deck.log 2>&1` (syntax verified
+    with `sh -n`; backup at `/root/omnipha-ui-start.sh.locked.bak`).
+  - `/usr/share/glib-2.0/schemas/99_cph2207-nolock.gschema.override` compiled
+    with `glib-compile-schemas /usr/share/glib-2.0/schemas/` (applies even
+    under `GSETTINGS_BACKEND=memory` and for root/any user session):
+    `org.gnome.desktop.screensaver` `lock-enabled=false`,
+    `idle-activation-enabled=false`; `org.gnome.desktop.lockdown`
+    `disable-lock-screen=true`; `org.gnome.desktop.session`
+    `idle-delay=uint32 0`; `mobi.phosh.shell.lockscreen` `require-unlock=false`.
+- Extra 4-min wait for a second 60 s recording (`task-291`, before reboot) saw
+  `s6sy761_irq +0`; persistent `/root/touch-2ba045403.yaml` (`241185` B, `450`
+  frames, `2756` events, `0` intra-touch gaps `>100 ms`/`>500 ms`, `181.50 Hz`
+  median) remained intact across reboot.
+
+### Verified post-reboot unlocked home, 2-min idle, & 10-min 90 Hz DSI stability
+
+- Single reboot (`reboot-mode bootloader` -> `fastboot -s 1c2d57cb reboot
+  bootloader` -> `fastboot -s 1c2d57cb boot`, `6 s` to NCM):
+  - `SYS=running`, `mb014-net-watchdog.service` (`Result=success`,
+    `ExecMainStatus=0`), process running `/usr/libexec/deck --unlocked`.
+  - All 5 compiled gschema defaults verified on live boot.
+  - `org.gnome.ScreenSaver.GetActive` returned **`(false,)`** immediately
+    after boot, at `t=120.3 s` (2-min idle), and at every 60 s sample through
+    **`t=602.3 s`**.
+  - Screenshots visually verified unlocked `deck` shell at boot
+    (`/root/shot-unlocked-boot.png`, `58K`) and after 2 min idle
+    (`/root/shot-unlocked-idle2m.png`, `59450` B) — no lock screen, no PIN
+    prompt (screenshots kept off git).
+- **10-min 90 Hz DSI stability on `7.3.9-g2ba045403740` (`602.3 s`, 11 samples @ 60 s)**:
+  - `baseline_err_lines=0`, **`new_errs=0` at every sample** (zero GPU
+    faults/hangchecks, zero DSI/DPU/I2C errors on this boot).
+  - `ui=active`, `dsi=enabled`, `pclk0=87047852`, `byte0=65285888`, `bl=400`,
+    `rbbm-status=0x00000000`, `last-fence==retired-fence` (`3 -> 21`).
+  - `stats`: `irq=116 empty=0 overflow=0 queue_full=0 wdg_reset=0 status=7
+    coord=109 frames=109 read_all=0 read_err=0 clear_ok=116 clear_err=0
+    max_left=0`.
 
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
