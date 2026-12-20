@@ -210,6 +210,11 @@
 	mode-recovery = <0x1>;
 };
 
+&tlmm {
+	/* Without reserving these TZ-protected QUP pins, probing tlmm resets the SoC. */
+	gpio-reserved-ranges = <28 4>, <40 4>;
+};
+
 /*
  * DTB 12: controller @0xa600000; HS PHY @0x88e3000 is powered by
  * PM8150 L5/L12/L2.  Start as USB2 peripheral only: the QMP PHY,
