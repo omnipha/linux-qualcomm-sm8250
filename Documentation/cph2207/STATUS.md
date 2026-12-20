@@ -1118,4 +1118,89 @@ No SSIDs, BSSIDs, or credentials are recorded or committed.
 - `#24` physical button press test and setting a non-locked user/password for
   `deck` lockscreen unlock (not done here).
 
+## 2026-12-20 (18:00–18:04 UTC) — `#24` full stack-drain, `always_clear_stack` (`0x62`), and sysfs `stats`
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`timeout 60`, `reboot bootloader` between boots; `abl`/`ocdt`/`xbl`/`vbmeta`/
+`dtbo`/`boot`/GPT untouched, backups verified).
+Kernel: `7.3.9-g2ba045403740 #18 SMP PREEMPT Sun Dec 20 19:00:07 CET 2026`
+(branch `mb014-bringup`, commit `2ba045403`,
+`boot-touch-drain-2ba045403.img` SHA-256
+`00edaf3673c4c2d7f617e638dfdb46941c724d1c9bd9fb99c8c565b17f806875`).
+Note: the earlier 30-min `tmpfs` recording PID `3373` (`/tmp/touch-long.yaml`,
+started `18:46 CET`) was lost when the device rebooted into
+`7.3.9-g7183cc44c0d2` at `18:54:02 CET` before the `18:46 CET` correction
+message arrived (`18:57:23 CET`). All new captures are stored persistently
+under `/root/` (ext4).
+
+### Vendor handshake comparison & commit `2ba045403`
+
+- Cross-checked against local vendor
+  `android_kernel_modules_and_devicetree_oneplus_sm8350/vendor/oplus/kernel/touchpanel/oplus_touchscreen/Samsung/S6SY792/sec_drivers_s6sy792.{c,h}`:
+  - Reads `0x60` (16 B), checks `left_event_cnt = first_event[8] & 0x3F`, sends
+    `CLEAR_EVENT_STACK` (`0x62`, 0 data B) on overflow (`> 31`), drains `0x61`
+    (`READ_ALL_EVENT`; vendor caps at `max_num - 1 = 9`, mainline drains up to
+    `31`), releases all slots on `SEC_ERR_EVENT_QUEUE_FULL` (`stype=1, id=1`),
+    and resends `SENSE_ON` (`0x10`) on watchdog reset (`INFO 0x20`). Vendor does
+    not send `0x62` after normal drains.
+- Commit `2ba045403` (`drivers/input/touchscreen/s6sy761.c`, `checkpatch.pl`:
+  `0` errors, `0` warnings):
+  - Drains up to `31` queued events via `0x61` and flushes a frame
+    (`input_mt_sync_frame()` + `input_sync()`) whenever a finger slot repeats
+    inside a batch so intermediate motion is preserved while multi-finger
+    updates remain atomic.
+  - Handles `SEC_ERR_EVENT_QUEUE_FULL` (releases all slots) and watchdog reset
+    `INFO 0x20` (resends `SENSE_ON 0x10`).
+  - Adds runtime-toggleable `s6sy792_always_clear_stack` (default `true`,
+    `0644`): writes `0x62` after draining every S6SY792 IRQ stack (allows A/B
+    comparison with overflow-only clearing).
+  - Adds read-only `/sys/bus/i2c/devices/13-0048/stats` accounting every IRQ.
+- Live `0x62` command sanity test (`I2C_RDWR` prior to reboot) kept
+  `boot_status=0x20`, `ts_status=00 02 01 00 ff`, and cleared `ev0` to zeros.
+
+### Measured sustained swipe capture (`/root/touch-2ba045403.yaml`, `241185` B)
+
+- Runtime params: `s6sy792_always_clear_stack=Y`, `s6sy792_report_rate=0`,
+  `s6sy792_game_mode=0`. Panel at `1080x2400@90Hz` (`pclk0=87047852`,
+  `byte0=65285888`, `bl=400/4095`). `#18` guard disarmed (`Result=success`,
+  `ExecMainStatus=0`).
+- **Sysfs `stats` & IRQ delta (100% accounted for)**:
+  - Before: `irq=66 empty=0 overflow=0 queue_full=0 wdg_reset=0 status=9 coord=57 frames=57 read_all=0 read_err=0 clear_ok=66 clear_err=0 max_left=0`
+  - After: `irq=543 empty=0 overflow=0 queue_full=0 wdg_reset=0 status=15 coord=528 frames=528 read_all=0 read_err=0 clear_ok=543 clear_err=0 max_left=0`
+  - Delta: `irq +477` == `status +6` + `coord +471` (`frames +471`,
+    `clear_ok +477`, `0` errors, `0` overflows, `0` empty, `max_left=0`).
+  - `/proc/interrupts` delta: `s6sy761_irq +477`, `a94000.i2c +2385`,
+    **`dsi_isr +487`**, **`msm +1739`** (vs `+5` / `+26` before fixes).
+- **Capture metrics (`450` `SYN_REPORT` frames, `2756` evdev events, `12.693 s`)**:
+  - Active per-1 s frame rates (incl. finger lifts across 14 swipes):
+    `s=0: 96 fr/s`, `s=1: 89 fr/s`, `s=8: 24 fr/s`, `s=9: 63 fr/s`,
+    `s=10: 67 fr/s`, `s=11: 72 fr/s`, `s=12: 39 fr/s`.
+  - Per-10 s buckets: `[0,10)s`: `1668 ev` (`166.8/s`), `272 fr` (`27.2/s`);
+    `[10,20)s`: `1088 ev` (`108.8/s`), `178 fr` (`17.8/s`).
+  - Continuous deltas (`<=50 ms`, `n=436/449`): `min=4.338`, `p10=5.234`,
+    **`median=5.509 ms` (`181.50 Hz`)**, **`avg=5.823 ms` (`171.72 Hz`)**,
+    `p90=5.815`, `max=27.505 ms`; `418/449` (`93.1%`) in `(4, 7] ms`;
+    **`0` sub-1 ms split frames**.
+  - **Intra-touch (`BTN_TOUCH=1`) gaps `>100 ms`**: **`0`**; **`>500 ms`**:
+    **`0`**. (Only `1` inter-touch pause `>500 ms`: `6846.9 ms` between swipe
+    batches while `BTN_TOUCH=0`.)
+  - Coordinates: `X=445..4614` (`0/389` out of bounds), `Y=24..11951`
+    (`0/392` out of bounds). Pressure: `10/32.0/32.3/51` (`0/285` zeros).
+    `BTN_TOUCH`: `28` transitions (14 clean down/up pairs).
+- Note: one startup Adreno 650 `hangcheck recover!` (`t=16.1 s`, `fence 427`,
+  `status 00800005`) occurred and recovered cleanly (`rbbm-status: 0x00000000`,
+  `last-fence==retired-fence==2288`); zero touch/I2C/DSI errors.
+
+### Remaining open items
+
+- Owner confirmation on keeping `1080x2400@90Hz` as default in
+  `/etc/deck/keel.ini` (60 Hz backup at `/root/keel.ini.60hz.bak`).
+- Optional owner test of `s6sy792_report_rate` (`0x40`) / `s6sy792_game_mode`
+  (`0x45`) non-zero values if rate above native `~180 Hz` is desired.
+- `#23` Wi-Fi authenticated `iperf3` LAN throughput test (runtime credentials
+  only, never committed; `iperf3` is installed on-device, absent on host).
+- `#24` physical button press test and setting a non-locked user/password for
+  `deck` lockscreen unlock (not done here).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
