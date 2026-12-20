@@ -341,4 +341,136 @@ the warm reset completed at `t=13 s`.)
 - Device left in live Fastboot (`18d1:d00d`, `devnum=14`, `product: kona`).
 - Next package: `#20` (`AMB655XL08` display bring-up).
 
-Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`.
+## 2026-12-20 (15:28–16:05 CET) — `#23` persistent Debian trixie on UFS + `#24` `keel`/`deck`/`rudder` on `simpledrm`
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted).
+Kernel booted: `7.3.9-g03e7c126e8fe #7 SMP PREEMPT Sun Dec 20 14:48:40 CET 2026`
+(kernel binary from clean `03e7c126e` paired with `03e7c126e`-based DTB enabling
+UFS while leaving `mdss`/`mdss_dsi0` disabled so `simpledrm` stays on
+`/dev/dri/card0` and `/dev/fb0`). Persistent flash partitions `abl`, `ocdt`,
+`xbl`, `xbl_config`, `vbmeta` (`vbmeta-disabled.img`, `flags=3`), `dtbo`
+(`dtbo-empty-20828-fixups.img`), and `boot` were **not** modified; GPT was kept
+untouched. Only `userdata` (`/dev/sda11`) was reformatted to ext4 per explicit
+owner decision (2026-12-20) after verifying the local stock backup manifests
+(`73` non-userdata + `7` boot-critical partitions).
+
+### UFS enablement finding (`sm8250-oppo-cph2207.dts`)
+
+- Enabling `&ufs_mem_hc` and `&ufs_mem_phy` with stock-matched rails
+  (`vreg_s4a_1p8` fixed 1.8 V, `vreg_l6a_1p2` 1.2 V, `vreg_l9a_1p2` 1.2 V,
+  `vreg_l5a_0p88` 0.88 V, `vreg_l17a_3p0` 2.856–3.008 V) caused a repeatable
+  **13 s hard reset** (confirmed with `panic=30`, ruling out a Linux `panic()`
+  timeout).
+- Bisection isolated the reset inside `ufs_qcom_init()`:
+  - Regulators only (`REGS_ONLY_OK`), `ufs_mem_phy` only (`PHY_ONLY_OK`),
+    `initcall_blacklist=ufs_qcom_pltform_init` (`UFS_BL_OK`), and `ufs_mem_hc`
+    without `ufs_mem_phy` (`HC_ONLY_OK`) all booted cleanly to USB-C NCM.
+  - Deleting `interconnects` and `interconnect-names` on `&ufs_mem_hc`
+    (`devm_of_icc_get()` returns `NULL`) eliminated the 13 s reset immediately
+    and brought up all LUNs on `SAMSUNG KLUEG8UHDB-C2D1` (`1903`).
+- `make ARCH=arm64 LLVM=1 W=1 qcom/sm8250-oppo-cph2207.dtb` exited `0` with
+  `0` warnings in `sm8250-oppo-cph2207.dts` (2 pre-existing warnings in
+  `sm8250.dtsi` and `pm8150b.dtsi`).
+
+### `#23` — Persistent Debian trixie arm64 rootfs on `userdata`
+
+- **Target partition**: `/dev/sda11` (`PARTLABEL="userdata"`,
+  `PARTUUID="3bfa18a3-542a-9ec1-6632-6afd8eed68ee"`, `242202128384` B /
+  `230981 MiB`, 4096-byte logical blocks).
+- **Filesystem**: `mkfs.ext4 -F -b 4096 -L cph2207-debian -O ^metadata_csum_seed,^orphan_file /dev/sda11`
+  (`mke2fs 1.47.2`), `59131379` 4 KiB blocks, `14786560` inodes,
+  UUID `16535d32-2f49-4483-a5e7-e139c5c1ff5c`. Verified clean with `e2fsck -fn`
+  (`10198/14786560` files).
+- **Host-built rootfs**: `mmdebstrap` Debian `trixie` (`13.8`) `arm64`,
+  `debian-rootfs.tar` (`271M`, SHA-256
+  `9cf3097cdeda6b8aff38f2602e8a3b75b6fa63ad25eba9b41f467ae58e1e05c9`), hostname
+  `cph2207`, locked root password (`passwd -S root` -> `L`), key-only
+  `openssh-server` (`ssh.service`, `ssh.socket` masked), `NetworkManager`
+  (with `usb0` unmanaged), `dnsmasq-base` serving `172.16.42.2` on `usb0`,
+  `systemd-timesyncd`, static `reboot-mode`.
+- **Boot image**: `boot-debian-cph2207.img` (`100663296` B, SHA-256
+  `776d33fc9eaf1f04271313901cc1f26e11fe39b46d736887287550eefc8c959b`,
+  `hdr_v2`, `os_ver=12.0.0/2024-08`, `oplus,dtsi_no=<0x4ea7 0x515c>`, empty
+  `/__symbols__ {}`, `AVBf` 96 MiB footer, `reboot=panic_warm`,
+  `root=UUID=16535d32-2f49-4483-a5e7-e139c5c1ff5c`).
+  - Note: earlier RAM-loop prototypes (`debian-boot-gz`/`debian-boot-split`)
+    silently stayed in Fastboot because their repack reused `verify/dtb` without
+    `oplus,dtsi_no=<0x4ea7 0x515c>`.
+- **Rescue & boot guards**:
+  - Initramfs keeps USB-C NCM (`18d1:d001`, `OPPO`/`mb014-test`) and key-only
+    `dropbear` fallback (triggered on `mb014_rescue=1`, missing root,
+    `e2fsck rc >= 4`, mount error, or missing `/sbin/init`) plus the `600 s`
+    fastboot-return guard for the initramfs stage (`#18`).
+  - Debian enables `mb014-net-watchdog.service` (`sysinit.target.wants`), which
+    reboots to bootloader via `/usr/local/bin/reboot-mode bootloader` if the USB
+    gadget/network/`ssh` port 22 is down for `600 s` at boot, and exits `0`
+    once healthy (`5 s` on both measured boots).
+- **Verified measurements (boots 1 & 2)**:
+  - `switch_root` to `/dev/sda11` at `1.02 s` (`e2fsck -p rc=0`), `t=6 s` NCM
+    enumeration (`devnum=52` boot 1, `devnum=55` boot 2).
+  - `PID 1 = systemd` (`257.13-1~deb13u1`), `uname -r = 7.3.9-g03e7c126e8fe`,
+    `hostname = cph2207`, `systemctl is-system-running = running`.
+  - Rootfs size: `221G` total (`296M` used on boot 1, `489M` after `apt` lists
+    on boot 2, `210G` free).
+  - Persistence across full `reboot-mode bootloader` -> `fastboot reboot bootloader`
+    -> `fastboot boot` cycle: `machine-id` (`afa5263e115c4b1d994440f2489dfd23`)
+    and `/root/.mb014-boot1-marker` (`Mon Apr 13 19:38:14 UTC 2026`) preserved.
+  - `apt-get update` succeeded on both boots over the NCM NAT route once clock
+    was synced from host (hardware RTC reports `n/a`, so initial epoch is
+    `2026-04-13` and `sqv` rejects signatures until clock sync).
+  - Note: after `apt-get install` of UI dependencies, `proc-sys-fs-binfmt_misc.mount`
+    and `systemd-binfmt.service` failed (no `CONFIG_BINFMT_MISC`), putting
+    `is-system-running` in `degraded` (non-fatal).
+
+### `#24` — Omnipha UI stack (`keel`, `deck`, `rudder`) on Debian / `simpledrm`
+
+- Checked `omnipha/recipes` and `omnipha/builder`: no `deck`/`keel`/`rudder`
+  packaging implemented yet.
+- Built and installed natively on-device (8 cores, 11 GiB RAM, `2.9G` / `221G`
+  total used after builds, `207G` free):
+  - Private `wayland 1.24.0` + `wayland-protocols 1.50` in
+    `/opt/omnipha/wayland-1.24` (leaving system `libwayland` `1.23.1` intact;
+    `keel`'s embedded `wlroots 0.20.2` requires `wayland-server >= 1.24.0` and
+    `text-input-unstable-v3` v2 `show_input_panel`).
+  - `omnipha/keel` (`59e110d`): `/usr/bin/keel` (`8.4M`, `0.59.0`, embedded
+    `wlroots 0.20.2` + `gmobile 0.6.0.beta1` + `gvdb`, RPATH to
+    `/opt/omnipha/wayland-1.24/lib/aarch64-linux-gnu`).
+  - `omnipha/rudder` (`1e1107e`): `/usr/bin/rudder` (`2.3M`,
+    `-Duim=disabled -Dgovarnam=disabled -Dspeech_input=disabled -Ddefault_osk=true`).
+  - `omnipha/deck` (`0598b9f`): `/usr/libexec/deck` (`11M`) +
+    `/usr/bin/deck-session` (`1.4K`, `-Dcompositor=/usr/bin/keel -Dsearchd=false`).
+- **Display measurement on `simple-framebuffer` (`/dev/dri/card0`)**:
+  - `seatd` active (`/run/seatd.sock`); `/etc/deck/keel.ini` configures
+    `[output:Unknown-1]` `1080x2400`, `scale = 2`, `xwayland = false`.
+  - `keel` starts directly on `WLR_BACKENDS=drm WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd`:
+    `Output 'Unknown-1' added`, `1080x2400 px, 60.000000 Hz`, `Scale: 2.000000`,
+    `Linux dmabuf support unavailable`.
+  - Default renderer (`auto`) logs `Software rendering detected` for EGL and
+    `ERROR_INCOMPATIBLE_DRIVER` for Vulkan, then falls back cleanly to pixman.
+  - `/dev/fb0` SHA-256 changed from
+    `f4dd8ce47f7aa66ec0a173f4848b595a7e77c1911f22afc60c6dec9d3730ec6a` to
+    `98d5a3173245014cfe131f6f126669b814acbb043d8fa6d275010d8f9f01e263`.
+  - `deck` lock screen (`Deck ready after 0.58s`, RSS `157624 KB`) and
+    `deck --unlocked` home shell (`0.36s`) both captured cleanly via `grim`
+    (`shot-deck.png` `29K`, `shot-deck-unlocked-rudder.png` `22K`).
+  - `rudder` (`48140 KB` RSS) acquired `sm.puri.OSK0`, toggled `Visible`
+    `false -> true`, mapped `osk` layer surface (`540x200` logical) once
+    `org.gnome.desktop.a11y.applications screen-keyboard-enabled=true`, and
+    rendered the full `qwerty` Terminal layout (`grim` solo capture `35K`).
+- **Remaining `#24` blockers / unmeasured items**:
+  - Physical panel visual inspection not performed remotely (pending eyes on panel).
+  - Native DRM/KMS AMOLED panel driver (`#20`) pending; running software pixman
+    on `simpledrm` (no hardware accel / no `dmabuf`).
+  - Touch input unmeasured: `/dev/input`, `/sys/bus/i2c/devices`, and
+    `/sys/bus/spi/devices` are empty on `7.3.9-g03e7c126e8fe` (`i2c13` /
+    `0xa94000`, stock `dtbo26` `fragment@64` `s6sy792_20135@48` or
+    `synaptics20135@20`, and `CONFIG_INPUT_EVDEV` module are not yet wired).
+    Note: `i2c13` in `sm8250.dtsi` carries `interconnects`; check whether it
+    hits the same `icc_set_bw` reset observed on `ufs_mem_hc`.
+  - Full desktop session wiring (`org.gnome.SessionManager`, `PolicyKit1`,
+    `org.a11y.Bus`, wallpaper asset `blobs-d.svg`, UPower battery source, and
+    auto-start) intentionally deferred until display/touch/keys are wired.
+- **Device state left**: live Debian `trixie` (`cph2207`) on `/dev/sda11`,
+  reachable over USB-C NCM key-only SSH (`172.16.42.1`).
+
+Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
