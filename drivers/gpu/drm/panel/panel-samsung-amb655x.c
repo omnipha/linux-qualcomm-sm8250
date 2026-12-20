@@ -32,6 +32,8 @@ struct amb655x_desc {
 	u32 max_brightness;
 	u32 default_brightness;
 	int (*init_seq)(struct amb655x *ctx);
+	int (*enable_seq)(struct amb655x *ctx);
+	int (*off_seq)(struct amb655x *ctx);
 	unsigned int supply_post_on_sleep_ms;
 	unsigned int supply_pre_off_sleep_ms;
 	bool oppo_reset_seq;
@@ -319,10 +321,45 @@ static int amb655xl08_on(struct amb655x *ctx)
 	return dsi_ctx.accum_err;
 }
 
+static int amb655xl08_enable(struct amb655x *ctx)
+{
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	int cur_vrefresh = amb655x_get_current_mode(ctx);
+	unsigned long saved_flags = ctx->dsi->mode_flags;
+
+	/* DTBO 26 post-on-backlight: HS mode, 34 ms @ 60 Hz / 24 ms @ 90 Hz, no 0x13. */
+	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9f, 0x5a, 0x5a);
+	mipi_dsi_msleep(&dsi_ctx, cur_vrefresh == 60 ? 34 : 24);
+	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9f, 0xa5, 0xa5);
+	ctx->dsi->mode_flags = saved_flags;
+
+	return dsi_ctx.accum_err;
+}
+
+static int amb655xl08_off(struct amb655x *ctx)
+{
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+
+	/* DTBO 26 off-command: 0x29 (20 ms), 0x28 (22 ms), 0x10 (120 ms), no 0x9f. */
+	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+	mipi_dsi_msleep(&dsi_ctx, 20);
+	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
+	mipi_dsi_msleep(&dsi_ctx, 22);
+	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
+	mipi_dsi_msleep(&dsi_ctx, 120);
+
+	return dsi_ctx.accum_err;
+}
+
 static int amb655x_enable(struct drm_panel *panel)
 {
 	struct amb655x *ctx = to_amb655x(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+
+	if (ctx->desc->enable_seq)
+		return ctx->desc->enable_seq(ctx);
 
 	mipi_dsi_msleep(&dsi_ctx, 110);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9f, 0x5a, 0x5a);
@@ -399,7 +436,7 @@ static int amb655x_unprepare(struct drm_panel *panel)
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
 
-	ret = amb655x_off(ctx);
+	ret = ctx->desc->off_seq ? ctx->desc->off_seq(ctx) : amb655x_off(ctx);
 	if (ret < 0)
 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
 
@@ -652,6 +689,8 @@ static const struct amb655x_desc amb655xl08_oppo_desc = {
 	.max_brightness = 4095,
 	.default_brightness = 400,
 	.init_seq = amb655xl08_on,
+	.enable_seq = amb655xl08_enable,
+	.off_seq = amb655xl08_off,
 	.supply_post_on_sleep_ms = 12,
 	.supply_pre_off_sleep_ms = 12,
 	.oppo_reset_seq = true,
