@@ -1000,4 +1000,122 @@ No SSIDs, BSSIDs, or credentials are recorded below or saved on-device.
   Wi-Fi AP/hotspot throughput test (runtime credentials only, never
   committed); (3) physical button presses (`#24`).
 
+## 2026-12-20 (17:43–17:56 UTC) — `#24` real touch root cause (`5400x12000`), `s6sy761` fixes, and `#20` 90 Hz panel test
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`timeout 60`, `reboot bootloader` between boots; `abl`/`ocdt`/`xbl`/`vbmeta`/
+`dtbo`/`boot`/GPT untouched, backups verified).
+Baseline kernel: `7.3.9-g8ff23829dc69 #15 SMP PREEMPT`.
+Fixed kernel: `7.3.9-g7183cc44c0d2 #17 SMP PREEMPT Sun Dec 20 18:47:06 CET 2026`
+(branch `mb014-bringup`, commits `14233a665` and `7183cc44c`,
+`boot-touch-7183cc44c.img` SHA-256
+`e917cb7b024268278988ab261b80a007318963c83268791217ad04f52337c004`).
+No SSIDs, BSSIDs, or credentials are recorded or committed.
+
+### `#20` — 90 Hz panel test (`1080x2400@90Hz`)
+
+- `drivers/gpu/drm/panel/panel-samsung-amb655x.c` already includes both DTBO 26
+  `AMB655XL08` modes (`1080x2400 @ 90 Hz` and `60 Hz`, matching `0x60`
+  `0x10`/`0x00` and `24`/`34 ms` post-on delays). Because
+  `drm_connector_helper_get_modes_fixed()` sets `DRM_MODE_TYPE_PREFERRED`
+  unconditionally, both modes are flagged `preferred` in `modetest -M msm`.
+- `keel` (`src/settings.c:231`) asserts the `Hz` suffix: `mode = 1080x2400@90`
+  aborted with status `134` (`strcmp ("Hz", end) == 0`); setting
+  `mode = 1080x2400@90Hz` in `/etc/deck/keel.ini` (60 Hz backup saved at
+  `/root/keel.ini.60hz.bak`) switched cleanly to `pclk0=87047852`,
+  `byte0=65285888` (`1.500×` of 60 Hz `58031775` / `43523831`).
+- `grim` captured a crisp `1080x2400` lockscreen (`29K`, visually verified).
+- **10-minute stability test (`7.3.9-g8ff23829dc69`, `601.6 s`, 11 samples @ 60 s)**:
+  `ui=active`, `dsi=enabled`, `pclk0=87047852`, `byte0=65285888`, `bl=400`,
+  `rbbm-status=0x00000000`, `last-fence==retired-fence` (`3000 -> 3024`),
+  **`0` new DRM/DSI/DPU/GPU errors** (incl. real touch activity
+  `s6sy761_irq` `729 -> 3535`).
+- Active `180 Hz` `uinput` vertical drag (`2.000 s` on `7.3.9-g7183cc44c0d2`):
+  `dsi_isr` `130` (**`64.99 Hz`** vs `39.74 Hz` on 60 Hz), `msm` `459`
+  (`229.48 Hz`), `fence_delta` `260` (`129.99/s`).
+- Currently left live at `1080x2400@90Hz` and offered to the owner as default
+  (pending owner confirmation; `#18` guard `mb014-net-watchdog.service` stays
+  enabled and disarmed at `7.45 s`, `Result=success`, `ExecMainStatus=0`).
+- Note: one benign Adreno 650 `hangcheck recover!` (`fence 506`,
+  `status 00800005`, `keel`) occurred at `t=17.1 s` after booting
+  `7.3.9-g7183cc44c0d2` (same startup pattern seen on 60 Hz); GPU recovered
+  cleanly (`rbbm-status: 0x00000000`, `last-fence==retired-fence==2416`).
+
+### `#24` — `s6sy792` register audit, commits `14233a665` / `7183cc44c`, and real `libinput record`
+
+- **Vendor register check** (cross-checked against `sec_drivers_s6sy792.{c,h}`,
+  OPPO SM8250 `s6sy791`, and OnePlus SM8350 `s6sy792`):
+  - `s6sy761.c` is purely IRQ-driven (no polling timer).
+  - `0xAF` (`SEC_READ_TS_STATUS`, 5 B): read-only status (`00 02 01 00 ff`).
+  - `0xE4` (`SEC_CMD_SET_POWER_MODE` / `APP_MODE`): already `0x00` (normal).
+  - `0x40` (`SEC_CMD_REFRESH_RATE_SWITCH`, `00 ff`): live read-write-readback
+    probe accepted `0x3c`/`0x5a`/`0x78`/`0xf0`/`0x01`/`0x00` (`boot_status=0x20`,
+    restored to `0x00`; `ts_status` byte 3 transiently showed `0x04` before
+    returning to `0x00`).
+  - `0x45` (`SEC_CMD_GAME_MODE`, `00 ff`; `dtbo26` sets `game_switch_support`):
+    accepted `0x01`/`0x02`/`0x78`/`0xf0`/`0x00` (`boot_status=0x20`, restored
+    to `0x00`).
+- **Commits**:
+  - `14233a665`: `drivers/input/touchscreen/s6sy761.c` — send
+    `S6SY761_CLEAR_EVENT_STACK` (`0x62`) on overflow (`left_events > 31`),
+    remove per-event `input_sync()`, guard `tid < tx_channel`, `break` instead
+    of `return` on empty slot, call `input_mt_sync_frame()` + `input_sync()`
+    once per IRQ frame when coordinates were reported, and add default-off
+    module params `s6sy792_report_rate` (`0x40`, `0`/`60`/`90`/`120`/`240`) and
+    `s6sy792_game_mode` (`0x45`, `0..254`). `checkpatch.pl`: `0` errors, `0`
+    warnings.
+  - `7183cc44c`: `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts` — set
+    `touchscreen-size-x = <5400>; touchscreen-size-y = <12000>;` matching stock
+    DTBO 26 `touchpanel,panel-coords = <5400 12000>` and real hardware reports.
+    `make W=1 qcom/sm8250-oppo-cph2207.dtb`: `0` warnings in board DTS (`2`
+    pre-existing in `sm8250.dtsi` and `pm8150b.dtsi`).
+  - Matching `/lib/modules/7.3.9-g7183cc44c0d2` (`17M`, `root:root` `0755`/`0644`)
+    staged on `/dev/sda11` alongside prior module trees.
+  - Runtime defaults verified: `s6sy792_report_rate=0`, `s6sy792_game_mode=0`
+    (non-zero register override effect above native `~180 Hz` not yet tested
+    with owner).
+- **Real-device `libinput record /dev/input/event2` (before vs after)**:
+
+| Metric | Before (`7.3.9-g8ff23829dc69`) | After (`7.3.9-g7183cc44c0d2`) |
+|---|---|---|
+| Capture file / frames | `touch-90hz.yml` / `1633` (`507 KB`) | `touch-7183cc44c.yml` / `398` (`224 KB`) |
+| `ABS_X` / `ABS_MT_POSITION_X` max | `1079` | **`5399`** |
+| `ABS_Y` / `ABS_MT_POSITION_Y` max | `2399` | **`11999`** |
+| Observed X min/max (`oob`) | `338 / 5399` (`1369/1424 = 96.1%`) | `143 / 5399` (**`0/331 = 0.0%`**) |
+| Observed Y min/max (`oob`) | `0 / 11999` (`1225/1438 = 85.2%`) | `97 / 11566` (**`0/357 = 0.0%`**) |
+| Sub-1 ms split frames | `36` (`0.014–0.043 ms`) | **`0`** |
+| `multi_slot_frames` (slots used) | `0` (`[0, 1]`) | **`52`** (`[0, 1, 2, 3, 4]`) |
+| `BTN_TOUCH`/`ABS_X`/`ABS_Y`/`ABS_PRESSURE` | `0 / 0 / 0 / 0` | **`10 / 258 / 274 / 183`** |
+| Continuous dt (`<=50 ms`) min/med/avg/max | `0.013 / 5.481 / 5.579 / 29.247 ms` | `3.066 / 5.538 / 6.828 / 49.538 ms` |
+| Continuous median rate | `182.47 Hz` (`1463/1632` in `4–7 ms`) | `180.59 Hz` (`341/397` in `4–7 ms`) |
+| Pressure min/med/avg/max (`zeros`) | `14 / 33.0 / 32.3 / 54` (`0/829`) | `10 / 39.0 / 38.1 / 62` (`0/323`) |
+| Major min/med/max | `6 / 9.0 / 13` | `5 / 10.0 / 17` |
+| Down->first-move min/med/avg/max | `24.6 / 37.4 / 39.2 / 64.9 ms` (`n=33`) | `32.7 / 78.6 / 154.2 / 429.5 ms` (`n=10`) |
+| Press / release balance | `34 / 33` | `13 / 13` |
+| `s6sy761_irq` / `a94000.i2c` delta | `+1670` / `+5118` | `+504` / `+2472` |
+| `dsi_isr` / `msm` delta during capture | `+5` / `+26` | **`+174` / `+596`** |
+
+- **Root cause confirmed**: S6SY792 already reports at `~180 Hz` natively, but
+  its 5× sub-pixel coordinate range (`0..5399` × `0..11999`) exceeded the old
+  `1080x2400` DTS/register `0x23` bounds (`96.1%` X and `85.2%` Y out of
+  bounds), causing `libinput` to clamp almost the whole screen and leaving the
+  UI nearly unresponsive (`dsi_isr +5` -> `+174` after fix). After fix, owner
+  successfully triggered `deck`'s lockscreen unlock prompt (`pam_unix(phosh:auth):
+  authentication failure ... user=root`, expected because `root` password is
+  locked).
+- Zero `s6sy` overflow, I2C, DSI, or new GPU errors during post-fix capture.
+
+### Remaining open items
+
+- Owner confirmation on keeping `1080x2400@90Hz` as default in
+  `/etc/deck/keel.ini` (60 Hz backup at `/root/keel.ini.60hz.bak`).
+- Optional owner test of `s6sy792_report_rate` (`0x40`) / `s6sy792_game_mode`
+  (`0x45`) non-zero values if rate above native `~180 Hz` is desired.
+- `#23` Wi-Fi authenticated `iperf3` LAN throughput test (requested in
+  Telegram message `5344`; runtime credentials only, never committed; `iperf3`
+  is installed on-device, absent on host).
+- `#24` physical button press test and setting a non-locked user/password for
+  `deck` lockscreen unlock (not done here).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
