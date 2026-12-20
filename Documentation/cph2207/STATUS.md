@@ -154,4 +154,121 @@ Test an **empty-overlay `dtbo` entry** for `oplus,dtsi_no = <0x515c>`
 the boot DTB so `0x3062c` bypasses DTBO overlay completely; alternatively roll
 back `dtbo` and `vbmeta` from verified backups via EDL.
 
-Related issues: `#10`, `#21`.
+## 2026-12-20 (14:08–14:27 CET) — `#21` solved; mainline Linux `7.3.9` booted with USB-C NCM, SSH, `simpledrm`, `tlmm`, and `#18` return
+
+Measured on OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+staged Linux `7.3.9-gabe7c4146cb5` (`#5 SMP PREEMPT Sun Dec 20 02:27:37 CET 2026`,
+pinned at `abe7c4146`), `vbmeta` = `vbmeta-disabled.img` (`fd1cac76…b604`,
+`AVB0 flags=3`, backups verified). All `fastboot` calls ran with `timeout -k 2 60`
+(`30` for `getvar`) and no pipes.
+
+### Root causes resolved
+
+1. **ABL `libufdt` empty-node requirement (`#21`, offline `abl-orig.fv` + measured)**:
+   - `ufdt_overlay_do_fixups` (`0x52140..0x521c8` / `0x523b4`) returns `-1`
+     unconditionally if **either** `/__symbols__` is absent in the main boot DTB
+     **or** `/__fixups__` is absent in the overlay DTBO — even with zero
+     fragments.
+   - `dtbo-empty-20828.img` (`bcb7749d…0a52`, no `/__fixups__`) + `usb-ssh` boot
+     DTB (no `/__symbols__`) still returned `Booting OKAY [0.092s]` silently to
+     Fastboot (`devnum=79`).
+   - Flashing `dtbo-empty-20828-fixups.img` (`25165824` B, `1` entry, `dtb_sz=273`,
+     `total_sz=337`, `oplus,dtsi_no=<0x515c>`, `qcom,board-id=<0x10008 0x00>`,
+     empty `__fixups__ {}`, zero `fragment@*`, SHA-256
+     `162e36918e4dcdad281a95a2ea387b0225a09e8301b8c01c2c5cc1638a263500`) and
+     booting a DTB with empty `__symbols__ {}` (`+20` B) cleared `BootLinux` and
+     jumped to the ARM64 kernel entry point (`Booting OKAY [0.131s]`, USB
+     disconnect `t+2s`).
+2. **TLMM TZ-protected pins reset (`sm8250-oppo-cph2207.dts`)**:
+   - With `pinctrl@f100000` enabled and no `gpio-reserved-ranges`, Linux `7.3.9`
+     triggered a hard SoC reset in `13–14 s` (ignoring `panic=30`, uncompressed
+     `Image`, `nokaslr kpti=off nr_cpus=1 maxcpus=1`, and a minimal `sleep 40`
+     `/init`).
+   - A 25 s bare-metal ARM64 stub (`cntvct_el0` wait + `PSCI SYSTEM_RESET`
+     `0x84000009`) returned in `31 s` (`14:15:00 -> 14:15:31`), proving ABL
+     executes the kernel entry cleanly.
+   - Binary search across `/soc@0` nodes isolated `pinctrl@f100000`:
+     - `min-dtb` (only GIC + timer): stayed up `47 s` (`sleep 40` + boot/reset).
+     - `b3` (`gcc`/`ipcc`/`hwlock`/`tcsr`/`pdc`): stayed up `49 s`.
+     - `b4` (`b3` + `spmi` + `pinctrl`): reset in `13 s`.
+     - `b5` (`b3` + `spmi` only): stayed up `48 s`.
+   - Adding `gpio-reserved-ranges = <28 4>, <40 4>;` on `&tlmm` (matching
+     `sm8250-oneplus-common.dtsi` and `sm8250-mtp.dts`) resolved the reset;
+     `f100000.pinctrl` bound cleanly to `sm8250-pinctrl`.
+
+### Measured hardware sequence (`2026-12-20 14:08–14:27 CET`)
+
+| Test | `devnum` | Result |
+|---|---|---|
+| `dtbo-empty-20828.img` + `usb-ssh` | `79` | `Booting OKAY [0.092s]`, stayed in Fastboot (`60 s`) |
+| `dtbo-empty-20828-fixups.img` + `boot-syms` (`panic=5`) | `80 -> 81` | USB disconnect `14:10:47` -> Fastboot `14:11:01` (`14 s`) |
+| `boot-syms-p30` (`panic=30`) | `82 -> 83` | USB disconnect `14:11:42` -> Fastboot `14:11:55` (`13 s`) |
+| `boot-syms-p30-rawimage` (uncompressed `Image`) | `84 -> 85` | USB disconnect `14:13:07` -> Fastboot `14:13:20` (`13 s`) |
+| `boot-syms-sleep40` (minimal `sleep 40` `/init`) | `86 -> 87` | USB disconnect `14:13:54` -> Fastboot `14:14:07` (`13 s`) |
+| `boot-syms-stub25` (bare-metal 25 s + PSCI reset) | `88 -> 89` | USB disconnect `14:15:00` -> Fastboot `14:15:31` (**`31 s`**) |
+| `boot-syms-sleep40-safe` (`nokaslr kpti=off nr_cpus=1 maxcpus=1`) | `90 -> 91` | USB disconnect `14:15:59` -> Fastboot `14:16:12` (`13 s`) |
+| `boot-syms-min-dtb` (GIC + timer only, `sleep 40`) | `92 -> 93` | USB disconnect `14:16:52` -> Fastboot `14:17:39` (**`47 s`**) |
+| `boot-syms-coreusb` (`usb-ssh`, 39 non-core nodes disabled) | `94 -> 95` | USB disconnect `14:18:13` -> Fastboot `14:18:26` (`13 s`) |
+| `boot-syms-b1` (25 core nodes, no fb/ramoops/smmu/usb) | `96 -> 97` | USB disconnect `14:18:53` -> Fastboot `14:19:07` (`13 s`) |
+| `boot-syms-b2` (9 core nodes: gcc/ipcc/hwlock/tcsr/pdc/spmi/pinctrl/wdt/rsc) | `98 -> 99` | USB disconnect `14:19:29` -> Fastboot `14:19:43` (`13 s`) |
+| `boot-syms-b3` (`gcc`/`ipcc`/`hwlock`/`tcsr`/`pdc`) | `100 -> 101` | USB disconnect `14:20:04` -> Fastboot `14:20:53` (**`49 s`**) |
+| `boot-syms-b4` (`b3` + `spmi` + `pinctrl`) | `102 -> 103` | USB disconnect `14:21:15` -> Fastboot `14:21:29` (`13 s`) |
+| `boot-syms-b5` (`b3` + `spmi` only) | `104 -> 105` | USB disconnect `14:22:03` -> Fastboot `14:22:51` (**`48 s`**) |
+| `boot-syms-no-tlmm-usbssh` (full DTB minus `pinctrl@f100000`) | `106 -> 107` | **`18d1:d001` NCM in `2 s`** (`OPPO`/`mb014-test`), DHCP `172.16.42.2/24`, route-guarded SSH OK |
+| Controlled panic (`panic=5`, `echo c > /proc/sysrq-trigger`) | `107 -> 108` | Auto-returned to Fastboot in `13 s` (`14:24:41 -> 14:24:53`) |
+| `boot-syms-tlmm-28-40` (full DTB + `gpio-reserved-ranges = <28 4>, <40 4>;`) | `109 -> 110` | **`18d1:d001` NCM in `2 s`**, route-guarded SSH OK, `f100000.pinctrl` bound to `sm8250-pinctrl`, `/sys/fs/pstore` empty |
+| `/usr/bin/reboot-mode bootloader` over SSH | `110 -> 111` | Auto-returned to Fastboot in `8 s` (`14:25:52 -> 14:25:59`) |
+| `boot-syms-tlmm-nomap-pw` (`no-map;` + `reboot=panic_warm` + panic) | `112 -> 117` | Panic returned in `19 s` (`113 -> 114`); re-boot `116` showed `/sys/fs/pstore` **still empty**; normal `reboot-mode bootloader` returned in `8 s` (`117`) |
+
+### Verified subsystems (measured on `CPH2207`, `7.3.9-gabe7c4146cb5`, `2026-12-20`)
+
+- **Core / SMP / RAM**: `SMP: Total of 8 processors activated`, `KASLR enabled`,
+  `MemTotal: 11687420 kB` (`11413 MiB`).
+- **USB-C NCM & SSH (`#10`, `#8`, `#9`)**: `a600000.usb` (`dwc3` + `hsphy` +
+  `libcomposite`/`u_ether`/`usb_f_ncm`), `18d1:d001` (`OPPO`/`mb014-test`/`mb014-test`),
+  `172.16.42.1/24` <-> `172.16.42.2/24`, key-only `dropbear` via route-guarded
+  `run-hw-test.sh ssh-check` verified.
+- **Simplefb / console (`#19`)**: `simpledrm 1.0.0` on `9c000000.framebuffer`,
+  `fb0: 1080,2400`, `stride=4320`, `32 bpp`, `vtcon1` (`frame buffer device`,
+  `bind=1`), `Console: switching to colour frame buffer device 135x150`.
+  (Visual panel inspection not performed remotely.)
+- **PMIC / SMMU / WDT / PON / TLMM**: `spmi_pmic_arb c440000.spmi` v5
+  (`0x50010000`), `arm-smmu` `3da0000` (6 groups, 5 CBs) and `15000000` (87 groups,
+  74 CBs), `/dev/watchdog0` (`17c10000.watchdog`), `/sys/class/reboot-mode/qcom-pon`
+  (`panic_mode=bootloader`), `f100000.pinctrl` (`sm8250-pinctrl` with
+  `gpio-reserved-ranges = <28 4>, <40 4>;`).
+- **Automatic Fastboot return (`#18`)**: verified for both
+  `/usr/bin/reboot-mode bootloader` (`8 s`) and controlled kernel panic
+  (`panic=5`, `13 s` default / `19 s` with `reboot=panic_warm`).
+- **`pstore` / `ramoops` (`#19`, partial — persistence NOT working yet)**:
+  `ramoops: using 0x400000@0xb0000000, ecc: 0` registered cleanly (both with and
+  without `no-map;`), **but `/sys/fs/pstore` was empty after both panics**
+  (default `PSCI_0_2_FN_SYSTEM_RESET` without `no-map;`, and `reboot=panic_warm`
+  with `no-map;`). Likely cleared or unpreserved across ABL/XBL reset; needs
+  follow-up before closing `#19`.
+- **Display metadata captured for `#20`**: `/proc/cmdline` reports
+  `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd:`,
+  `androidboot.hw_version=0`, `androidboot.rf_version=10`,
+  `androidboot.prj_version=20828`, `androidboot.platform_id=356`
+  (`androidboot.serialno=<redacted>`).
+- **Non-fatal notes seen in `dmesg`**:
+  - `model` reads `Qualcomm Technologies, Inc. kona MTP` because
+    `dtbo-empty-20828-fixups.img` carries those root props (can be omitted from
+    the empty overlay later to preserve `OPPO Find X3 Neo`).
+  - `[Firmware Bug]: Kernel image misaligned at boot, please fix your bootloader!`
+  - `psci: [Firmware Bug]: failed to set PC mode: -3`
+  - `cpufreq-dt: failed register driver: -17` (`cpufreq-epss` already registered)
+  - `platform 3370000.codec: deferred probe pending: va_macro: unable to get macro clock`
+  - Note: `sm8250-oppo-cph2207.dtb` needs `gpio-reserved-ranges = <28 4>, <40 4>;`
+    (added to `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`) and empty
+    `/__symbols__ {}` in the packaged boot DTB to pair with
+    `dtbo-empty-20828-fixups.img`.
+
+### Device state left after test
+
+Live Fastboot (`18d1:d00d`, `devnum=117`, `product: kona`). Persistent flash state:
+`dtbo` = `dtbo-empty-20828-fixups.img` (`162e3691…3500`), `vbmeta` =
+`vbmeta-disabled.img` (`fd1cac76…b604`, `flags=3`); `abl`, `ocdt`, `boot`, and all
+other partitions untouched (backups verified).
+
+Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`.
