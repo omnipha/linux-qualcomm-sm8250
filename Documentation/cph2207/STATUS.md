@@ -271,4 +271,74 @@ Live Fastboot (`18d1:d00d`, `devnum=117`, `product: kona`). Persistent flash sta
 `vbmeta-disabled.img` (`fd1cac76…b604`, `flags=3`); `abl`, `ocdt`, `boot`, and all
 other partitions untouched (backups verified).
 
+## 2026-12-20 (14:38–14:51 CET) — Clean HEAD builds, `#18` suite, and `#19` `pstore` + `tty0`/`fb0` verified
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted).
+Persistent flash unchanged: `dtbo` = `dtbo-empty-20828-fixups.img`
+(`162e3691…3500`), `vbmeta` = `vbmeta-disabled.img` (`fd1cac76…b604`, `flags=3`),
+backups verified. All `fastboot` calls ran with `timeout -k 2 30` (`60` for
+`fastboot boot`) and no pipes.
+
+### Packaging & build verification (`860bb380d` and `03e7c126e`)
+
+- Updated host scripts `pack-boot.sh` and `repack-boot-variant.sh` to inject
+  empty `/__symbols__ {}` automatically and default to
+  `console=tty0 fbcon=nodefer ignore_loglevel clk_ignore_unused pd_ignore_unused panic=5 oops=panic reboot=panic_warm qcom_pon.panic_mode=bootloader`
+  (first clean rebuild at `860bb380d` used `panic=5` without `reboot=panic_warm`;
+  final build at `03e7c126e` added `no-map;` to `ramoops@b0000000` and
+  `reboot=panic_warm` to default cmdline).
+- `dtbs_check`: unavailable on this host (`dt-doc-validate` / `dtschema` not
+  installed). `make ARCH=arm64 LLVM=1 W=1 qcom/sm8250-oppo-cph2207.dtb` exited
+  `0` with **0 warnings** in `sm8250-oppo-cph2207.dts` (3 pre-existing warnings
+  in `sm8250.dtsi` and `pm8150b.dtsi`).
+- Clean HEAD `860bb380d` (`7.3.9-g860bb380dc11 #6 SMP PREEMPT`):
+  - `usb-ssh`: `7dea41dc742b8da7f35fc96ef8d00909321bee0e776a9c49363dc84576333e79`
+  - `test-fail`: `7b9a7dcbb1d277e8d0c3faad7d5ef4bcf4c1887e1ad9f14496a55ddb38865979`
+  - `test-hang`: `a9e728893d4495683884dd5d4e4a8625acd31affe8b7cf8a69775f5fc48a72c1`
+  - `test-panic`: `8cf1e8e7e27d193262b1e1629460d700eb959c5192b0d72d91dcbc93f16ae6bd`
+- Final HEAD `03e7c126e` (`7.3.9-g03e7c126e8fe #7 SMP PREEMPT`, adds `no-map;` on
+  `ramoops@b0000000`):
+  - `usb-ssh`: `b3609943d7b6311ffa9e02cffe7227a865f9738251a915cfa8940a43dcde6d3f`
+
+### Measured `#10`/`#8`/`#9`, `#18`, and `#19` results
+
+| Check | Build / commit | `devnum` | Measured result |
+|---|---|---|---|
+| Clean `usb-ssh` (`#10`/`#8`/`#9`) | `7.3.9-g860bb380dc11` | `118 -> 119` | `18d1:d001` NCM (`OPPO`/`mb014-test`), `enx4632755c9a8a`, route-guarded SSH OK, `NPROC=8`, `11413 MiB` RAM, `f100000.pinctrl -> sm8250-pinctrl`, `panic=5`, `PANIC_MODE=bootloader`, `MODEL=Qualcomm Technologies, Inc. kona MTP` (DTBO override drift) |
+| `tty0` / `fb0` / `vcs1` (`#19`) | `7.3.9-g860bb380dc11` | `119` | `fb0`: `1080,2400`, `stride=4320`, `32 bpp`, `vtcon1` (`bind=1`), `578920` / `10368000` non-zero bytes; `/dev/vcs1` shows `"SSH (key-only) ready on port 22; safety reboot-bootloader in 600s"` + kernel log lines; writing to `/dev/tty0` changed `/dev/fb0` SHA-256 (`71bd5d13…` -> `694747c0…`); `/sys/class/graphics/fb0/blank` reads `4`; visual panel check still pending |
+| `600 s` safety timer (`#18`) | `7.3.9-g860bb380dc11` | `119` | Packed `/init` lines `16–23`, `39–44` invoke `do_reboot_fastboot` -> `/usr/bin/reboot-mode bootloader`; PID `124` (`sleep 600`) confirmed running (not waited 10 min) |
+| `reboot-mode bootloader` (`#18`) | `7.3.9-g860bb380dc11` | `119 -> 120` | Auto-returned to `18d1:d00d` in `7 s` |
+| `test-fail` (`#18`) | `7.3.9-g860bb380dc11` | `121 -> 122` | `disc_to_ret=8 s`, `total=13 s` -> `18d1:d00d` |
+| `test-panic` (`#18`) | `7.3.9-g860bb380dc11` | `123 -> 124` | `panic=5`: `disc_to_ret=13 s`, `total=19 s` -> `18d1:d00d` |
+| `test-hang` (`#18`) | `7.3.9-g860bb380dc11` | `125 -> 126` | `watchdog0`: `disc_to_ret=43 s`, `total=49 s` -> `18d1:d00d` |
+| `pstore` after `test-hang` | `7.3.9-g860bb380dc11` | `2` | `/sys/fs/pstore` empty (cold reset path without `reboot=panic_warm`) |
+| Raw DRAM sentinel probe (`reboot-mode bootloader`) | `7.3.9-g860bb380dc11` + `no-map;` | `2 -> 5` | `0x9fff7000` holds live XBL/UEFI kbootlog (`"project = 20828"`); `0x9e300100` (`0x1234cafe`) became `0xffffffff` after cold `PSCI_0_2_FN_SYSTEM_RESET` |
+| `pstore` + sentinel (`reboot=panic_warm` + `no-map;`, **no** extra `reboot bootloader`) | `7.3.9-g860bb380dc11` + `no-map;` | `7 -> 8 -> 9` | `0x9e300100` (`0xdead5eed`) and `0xb03ff000` (`0xbeef1234`) preserved; `console-ramoops-0` (`29472`–`29518` B), `dmesg-ramoops-0` (`30658` B), `pmsg-ramoops-0` (`20` B) persisted |
+| Final `pstore` confirmation (`03e7c126e`) | `7.3.9-g03e7c126e8fe` | `11 -> 12 -> 13` | `f100000.pinctrl -> sm8250-pinctrl`, `ramoops@b0000000` `nomap non-reusable`; controlled panic returned in `18 s` (`devnum=12`); direct boot from warm Fastboot recovered `console-ramoops-0` (`29472` B, `Linux version 7.3.9-g03e7c126e8fe`), `dmesg-ramoops-0` (`30658` B), and `pmsg-ramoops-0` (`19` B: `MB014_03E7_PMSG_OK`) |
+| Final return | `7.3.9-g03e7c126e8fe` | `13 -> 14` | `/usr/bin/reboot-mode bootloader` -> live Fastboot (`18d1:d00d`, `devnum=14`, `product: kona`) |
+
+### Key `#19` finding
+
+Both `no-map;` on `ramoops@b0000000` (`03e7c126e`) **and** `reboot=panic_warm`
+(matching stock `lun4-boot.bin`) are required for `pstore` persistence across
+panic on `CPH2207`. **Do not** run `fastboot reboot bootloader` between the warm
+panic return and the next `fastboot boot`: `fastboot reboot bootloader` issues a
+cold reset that clears DRAM (`0xffffffff`). The warm Fastboot session entered
+after `panic_warm` accepts `fastboot boot` directly. (Earlier `console-ramoops-0`
+also recorded `[   12.084162] Reboot failed -- System halted` at `t=12 s` before
+the warm reset completed at `t=13 s`.)
+
+### Notes & device state
+
+- `psci: [Firmware Bug]: failed to set PC mode: -3` is harmless (`NOT_SUPPORTED`
+  on Qualcomm SM8250 TZ, which supports PC mode only).
+- `model` reads `Qualcomm Technologies, Inc. kona MTP` due to root props in
+  `dtbo-empty-20828-fixups.img` (non-fatal; can be stripped from the empty
+  overlay later).
+- Note: `init-usb-ssh.sh` prints status and deferred kernel messages to
+  `/dev/tty0` (key-only `dropbear`, no interactive login prompt). Visual panel
+  inspection remains pending before closing `#19`.
+- Device left in live Fastboot (`18d1:d00d`, `devnum=14`, `product: kona`).
+- Next package: `#20` (`AMB655XL08` display bring-up).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`.
