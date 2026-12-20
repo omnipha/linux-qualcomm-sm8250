@@ -66,4 +66,92 @@ Flash `vbmeta-disabled.img` (`flags=3`) and `dtbo-20828.img` to satisfy the
 `fastboot reboot bootloader` and retry `fastboot boot` with
 `usb-ssh/boot-dtsi-osver-avb-96m-noearlycon.img`.
 
+## 2026-12-20 (13:39–13:51 CET) — Flashed `dtbo-20828` + `vbmeta-disabled` and retried `fastboot boot`
+
+Owner pre-approved flashing `dtbo` and `vbmeta` only (backups verified). All
+`fastboot` calls ran with `timeout -k 2 60` and no pipes.
+
+- **Pre-flash Fastboot state**: rebooted from `devnum=75` (`13:39:06`) into
+  `devnum=76` (`18d1:d00d`, `13:39:12`); `product: kona`, `unlocked: yes`,
+  `variant: SM8 UFS`, `battery-voltage: 4246` (`4247` in `getvar all`),
+  `hw-revision: 20001`, `is-userspace: no`, `kernel: uefi`,
+  `max-download-size: 805306368`, `logical-block-size: 0x1000`,
+  `erase-block-size: 0x1000`.
+- **Slot / partition metadata (`devnum=76`)**:
+  - `getvar current-slot`: `FAILED (remote: 'GetVar Variable Not found')`
+  - `getvar slot-count`: `FAILED (remote: 'GetVar Variable Not found')`
+    (non-A/B layout).
+  - `partition-type:dtbo: raw`, `partition-size:dtbo: 0x1800000` (`25165824` B;
+    prior GPT backup audit: LUN 4 offset `0x1976a000`).
+  - `partition-type:vbmeta: raw`, `partition-size:vbmeta: 0x10000` (`65536` B;
+    prior GPT backup audit: LUN 4 offset `0x1975a000`).
+  - Fastboot `getvar` does not expose LUN/LBA start offsets.
+- **Flashed partitions (no other partitions modified)**:
+  - `dtbo` <- `dtbo-20828.img` (`25165824` B, SHA-256
+    `fe2a09e6d7b2d1a70128d246c6c24cfca5d6da69d25b68ebbd9800866d9c2e42`):
+    `Sending 'dtbo' (24576 KB) OKAY [0.656s]`, `Writing 'dtbo' OKAY [0.103s]`,
+    total `0.837s` (`rc=0`, `13:39:25..26 CET`).
+  - `vbmeta` <- `vbmeta-disabled.img` (`4096` B, `AVB0 flags=3`, SHA-256
+    `fd1cac764ef971200a5b955631e12eaa6695d4c626fa1ea4685009723d60b604`):
+    `Sending 'vbmeta' (4 KB) OKAY [0.004s]`, `Writing 'vbmeta' OKAY [0.001s]`,
+    total `0.086s` (`rc=0`, `13:39:26 CET`).
+- **Images boot-tested (staged kernel `7.3.9-gabe7c4146cb5`, pinned `abe7c4146`)**:
+  - `usb-ssh/boot-dtsi-osver-avb-96m-noearlycon.img` (`100663296` B, SHA-256
+    `856705e0a19ec558d21ef31f1e7f5c9263102cdfc79680223e37b0d7cef63774`).
+  - `boot-dtsi-osver-avb-96m-noearlycon-pw.img` (`100663296` B, SHA-256
+    `66792c674967c4a9acc6f573070765e92ad68f949dd7100b710486a672310e2e`):
+    repacked from `usb-ssh` with `--osver --dtsi both --no-earlycon --reboot
+    panic_warm --avb-96m` (`reboot=panic_warm` matches stock `lun4-boot.bin`
+    and `kernel/reboot.c` `strncmp(str, "panic_", 6)`, whereas bare
+    `reboot=panic` only sets x86 `reboot_type = 'p'`).
+
+### Measured sequence (`2026-12-20 13:39–13:51 CET`)
+
+| # | ABL session (`devnum`) | Time (CET) | Action | Result | USB / host observation |
+|---|---|---|---|---|---|
+| 1 | `75 -> 76` | `13:39:06..12` | `fastboot reboot bootloader` | `OKAY [0.001s]` (`rc=0`) | Re-enumerated `18d1:d00d` `devnum=76` |
+| 2 | `76` | `13:39:25..26` | `flash dtbo`, `flash vbmeta` | `dtbo` `0.837s`, `vbmeta` `0.086s` (`rc=0`) | Stayed `devnum=76`; `current-slot`/`slot-count` absent |
+| 3 | `76 -> 77` | `13:39:32..38` | `fastboot reboot bootloader` | `OKAY [0.001s]` (`rc=0`) | Disconnect `76` (`13:39:32`) -> re-enumerated `77` (`13:39:38`); `getvar product` = `kona` (`0.016s`) |
+| 4 | `77` (fresh) | `13:39:41..44` | `fastboot boot` `usb-ssh` | `Sending OKAY [2.472s]`, **`Booting OKAY [0.093s]`** (`rc=0`) | Zero disconnect in `journalctl -k` over 600 s (`13:39:41..13:49:42`); no `18d1:d001`/new netdev (`lo`, `virbr0`, `wlo1` only); `getvar product` = `kona` (`0.016s`) at `13:49:46` |
+| 5 | `77 -> 78` | `13:49:57..50:03` | `fastboot reboot bootloader` | `OKAY [0.001s]` (`rc=0`) | Disconnect `77` (`13:49:57`) -> re-enumerated `78` (`13:50:03`); `getvar product` = `kona` (`0.016s`) |
+| 6 | `78` (fresh) | `13:50:06..09` | `fastboot boot` `reboot=panic_warm` variant | `Sending OKAY [2.592s]`, **`Booting OKAY [0.092s]`** (`rc=0`) | Zero disconnect in `journalctl -k` over 60 s (`13:50:06..13:51:06`); no `18d1:d001`/new netdev; `getvar product` = `kona` (`0.016s`) at `13:51:06` |
+
+### Findings
+
+- **Blocked — no Linux kernel boot reached**: neither `usb-ssh` nor the
+  `reboot=panic_warm` variant disconnected `18d1:d00d`, enumerated
+  `18d1:d001` NCM, or brought up a network link; `uname -a`, `/proc/cmdline`,
+  and `dmesg` were not captured.
+- **Timing shift after flashing**: `Booting OKAY` dropped from `0.167–0.192s`
+  (pre-flash) to `0.092–0.093s` (with `vbmeta-disabled.img` `flags=3` +
+  `dtbo-20828.img`), consistent with `AVB` verification being skipped, yet ABL
+  still returned silently to Fastboot.
+- **Offline `abl-orig.fv` root-cause trace (unverified on device without UART)**:
+  - `CmdBoot` (`0x283e4..0x283f8`) sends `OKAY` (`Booting OKAY`) **before**
+    calling `BootLinux` (`0x2c518`) and **discards its return code**
+    (`b 0x283d0`), so any fatal `BootLinux` error returns silently to the live
+    Fastboot loop.
+  - Inside `BootLinux` (`0x2d3e8..0x2d564`), after `0x31878` selects a `dtbo`
+    entry, `0x2d4fc` -> `0x2d51c` calls `ufdt_apply_overlay` on the boot image
+    DTB and aborts at `0x2d534..0x2d564` with `0x800000000000000e`
+    (`"ApplyOverlay: ufdt apply overlay failed\n"`). Because `dtbo-20828.img`
+    entry `[28]` is a clone of stock `dtbo[26]` carrying 73 ColorOS
+    `fragment@*` nodes and `__fixups__` while mainline
+    `sm8250-oppo-cph2207.dts` lacks `__symbols__`, `ufdt_apply_overlay` cannot
+    apply it.
+- **Device state left after test**: live Fastboot (`18d1:d00d`, `devnum=78`,
+  `product: kona`; session consumed its first boot attempt, so run
+  `fastboot reboot bootloader` before the next `fastboot boot`). Persistent
+  flash state: `dtbo` = `dtbo-20828.img`, `vbmeta` = `vbmeta-disabled.img`
+  (`flags=3`); `abl`, `ocdt`, `boot`, and all other partitions untouched
+  (backups verified).
+
+### Next step (requires owner approval)
+
+Test an **empty-overlay `dtbo` entry** for `oplus,dtsi_no = <0x515c>`
+(`qcom,board-id = <0x10008 0x00>`, zero `fragment@*` / `__fixups__`) so
+`ufdt_apply_overlay` becomes a no-op, or add verified runtime `qcom,pmic-id` to
+the boot DTB so `0x3062c` bypasses DTBO overlay completely; alternatively roll
+back `dtbo` and `vbmeta` from verified backups via EDL.
+
 Related issues: `#10`, `#21`.
