@@ -1439,4 +1439,126 @@ Touch (`#24`) and Wi-Fi NM profile remain untouched.
   laptop). Logger `/root/i25-chg-watch.sh` is running (`PID 924`, 30 min cap)
   writing every transition to `/root/i25-chg-watch.log`.
 
+## 2026-12-20 (19:08–19:12 UTC) — `#25` telemetry/register audit, live health check, & GH sync
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted,
+backups verified), persistent Debian `trixie` (`cph2207`) on `/dev/sda11`
+(`fastboot boot` only; no partition writes).
+Kernel: `7.3.9-gd4fa6edb0aec #19 SMP PREEMPT` (same boot, `up 18–20 min`,
+base commit `531aec1ce`). No SSIDs, BSSIDs, MACs, or credentials recorded.
+Touch (`#24`) remains closed per owner verdict; Wi-Fi NM profile untouched.
+
+### `#25` — Watch-log CV top-off pulse analysis & watcher re-arm
+
+- Full `/root/i25-chg-watch.log` (`18:51:43Z–19:10:10Z`, `90` lines):
+  - `pm8150b-charger` stayed `online=1`, `usb_type=SDP`, `status=Not charging`
+    throughout (`usb_uv=4842560–5055360` uV; transient `usb_ua=645` / `1295` uA
+    ADC noise readings; zero USB disconnects).
+  - Observed **8 repeating `~62–103 s` CV top-off / auto-recharge pulses** on
+    the 2S pack (`bq28z610-0`, `soc=100`, `temp=279–282`):
+    - `18:54:48Z -> 18:55:51Z`: `8833000` uV / `157000 -> 0` uA (`63 s`)
+    - `18:56:21Z -> 18:57:23Z`: `8762000` uV / `103000 -> 0` uA (`62 s`)
+    - `18:58:07Z -> 18:59:50Z`: `8617000` uV / `80000 -> 0` uA (`103 s`)
+    - `19:00:55Z -> 19:01:57Z`: `8831000` uV / `115000 -> 0` uA (`62 s`)
+    - `19:02:04Z -> 19:03:06Z`: `8802000` uV / `116000 -> 0` uA (`62 s`)
+    - `19:03:48Z -> 19:04:51Z`: `8824000` uV / `136000 -> 0` uA (`63 s`)
+    - `19:07:11Z -> 19:08:13Z`: `8762000` uV / `94000 -> 0` uA (`62 s`,
+      `usb_uv=4953632 -> 5049120` uV)
+    - `19:08:53Z -> 19:09:56Z`: `8551000` -> `8553000` uV / `4000 -> 65000 ->
+      0` uA (`63 s`, `usb_uv=4842560` uV dip at onset)
+- **IRQs (`up 18 min`)**: `888000.i2c` (`163`: `22227`), `994000.i2c` (`164`:
+  `1`), `a94000.i2c` (`165`: `64`), `s6sy761_irq` (`181`: `7`),
+  `usbin-plugin` (`190`: `0`), `usbin-icl-change` (`191`: `0`),
+  `usbin-src-change` (`192`: `1`).
+- Original 30-min watcher (`PID 924`, started `18:51:43Z`, expiring
+  ~`19:21:43Z`) was replaced at `19:10:23Z` with a lightweight 4-hour /
+  2 MiB-capped watcher (`PID 27092`, 60 s heartbeat + 1 s transition capture,
+  appending to `/root/i25-chg-watch.log`).
+
+### Read-only `mp2650@0x5c` (`i2c-5`) & `da9313@0x68` (`i2c-16`) register map
+
+Pure `I2C_RDWR` reads (zero register writes), cross-checked against local
+vendor `oplus_hal_mp2650.{h,c}`, `oplus_da9313.{h,c}`, and public DA9313 docs:
+
+| Device / Reg | Raw | Decoded meaning |
+|---|---|---|
+| `mp2650` `0x00` | `0x1e` | `IIN_LMT1`: `30 × 50 mA = 1500 mA` |
+| `mp2650` `0x01` | `0x2d` | `VINDPM`: `45 × 100 mV = 4.5 V` |
+| `mp2650` `0x02` | `0x06` | `ICHG_SET`: `6 × 50 mA = 300 mA` |
+| `mp2650` `0x03` | `0xa2` | `IPRE`: `10 × 60 = 600 mA`; `ITERM`: `2 × 100 = 200 mA` |
+| `mp2650` `0x04` | `0x68` | `VBATT_REG`: `3712.5 + 52 × 12.5 = 4362.5 mV/cell`; `RECHG=100 mV` |
+| `mp2650` `0x07` | `0x14` | `BAT_NUM=0` (`2-cell`), `PRECHG_TH=6.8 V`, `OTG_ILIM=1.0 A` |
+| `mp2650` `0x08` | `0x16` | `CHG_EN=1`, `NTC_GCOMP_SEL_ORIG=1`, `BFET_EN=1`, `OTG_EN=0` |
+| `mp2650` `0x09` | `0x4c` | `CHARGE_TERM_EN=1`, `FAST_CHG_TIMER=12h`, `CHG_TIMER_EN=1`, `WTD_DIS` |
+| `mp2650` `0x13` | `0x0f` | Status: `IN_VSYSMIN_NO`, `VIN_PG=1`, `CHG_STAT=CHARGE_TERMINATION`, zero UV/PPM |
+| `mp2650` `0x14` | `0x00` | Fault: **none** (NTC/BAT_OVP/input/thermal/safety/OTG/WTD all `0`) |
+| `mp2650` `0x15` | `0x1d` | Device revision / config |
+| `mp2650` `0x16/17` | `0xc0 0xaa` | `V_BAT` ADC (`raw=683`): `8537.5 mV` (matches `bq28z610-0` `8551 mV`) |
+| `mp2650` `0x18/19` | `0x80 0xab` | `V_SYS` ADC (`raw=686`): `8575.0 mV` |
+| `mp2650` `0x1a/1b` | `0x00 0x00` | `I_CHG` ADC (`raw=0`): `0.0 mA` |
+| `mp2650` `0x1c/1d` | `0x80 0x31` | `V_IN` ADC (`raw=198`): `4950.0 mV` (vendor formula verified) |
+| `mp2650` `0x1e/1f` | `0x40 0x11` | `I_IN` ADC (`raw=69`): **`431.25 mA`** (actual USB-C input draw) |
+| `mp2650` `0x24/25` | `0xc0 0xc8` | `TEMP` ADC (`raw=803`; formula unimplemented in vendor `.c`) |
+| `mp2650` `0x26/27` | `0x40 0x03` | `P_SYS` ADC (`raw=13`): `1625 mW` |
+| `mp2650` `0x28/29` | `0x80 0x00` | `I_DSG` ADC (`raw=2`): `25.0 mA` |
+| `da9313` `0x01` | `0x01` | `HWID_DA9313` (confirmed Dialog DA9313, not SD77313/MAX7793x) |
+| `da9313` `0x04` | `0x03` | `PVC_CTRL`: `PVC_MODE_AUTO` (`bit1=1`, `bit0=1` kept high) |
+| `da9313` `0x0c` | `0x01` | `FAULT_LOG` raw value (bits not decoded in vendor header) |
+| `da9313` `0x0e` | `0xf6` | `DROP_50mV \| HYST_30mV \| MS_DROP_30mV \| MS_HYST_30mV` |
+| `da9313` `0x30` | `0x13` | `VARIANT_ID` (per DA9313 datasheet) |
+
+This explains why `pm8150b-charger` reads `current_now=0` uA while `V_IN` reads
+`~5.0 V`: USB-C power enters through `mp2650@0x5c` (`431.25 mA`), not PM8150B's
+current-sense shunt.
+
+### `upower -d` & `deck` battery UI audit
+
+- `upower -d` (`1.90.9`) flips cleanly between:
+  - `Charging` (`current_now > 0`, `100%`) -> `state: charging`,
+    `icon-name: battery-full-charging-symbolic`.
+  - `Not charging` (`current_now = 0`, `100%`) -> `state: fully-charged`,
+    `icon-name: battery-full-charged-symbolic`.
+- `deck/src/battery-manager.c` maps both `UP_DEVICE_STATE_FULLY_CHARGED` and
+  `UP_DEVICE_STATE_CHARGING` at `100%` to `battery-level-100-charged-symbolic`
+  (visually confirmed in `/root/shot-i25-audit.png`, `23K`, kept off git).
+- **Two `deck` UI gaps**: (1) `org.gnome.desktop.interface
+  show-battery-percentage` defaults to `false`, hiding numeric `100%` text;
+  (2) below `100%`, `battery-manager.c` does not handle
+  `UP_DEVICE_STATE_PENDING_CHARGE` (`Not charging` while AC is online).
+
+### Live health audit (`7.3.9-gd4fa6edb0aec`, `up 18 min`)
+
+- **`cpufreq`**: `cpufreq-dt: failed register driver: -17` (`-EEXIST`) is
+  benign; `qcom-cpufreq-hw` owns `policy0` (`0..3`, `300–1804.8 MHz`),
+  `policy4` (`4..6`, `710.4–2419.2 MHz`), and `policy7` (`7`,
+  `844.8–2841.6 MHz`) with `schedutil`.
+- **Adreno 650**: early pre-`switch_root` `a650_sqe.fw` `-2` at `0.822 s`,
+  loaded cleanly post-root (`qcom/a650_sqe.fw` `4.307 s`, `qcom/a650_gmu.bin`
+  `4.308 s`, `GMU firmware v2.1.8` `4.309 s`); zero GPU faults, zero
+  hangchecks, zero devcoredumps, `rbbm-status: 0x00000000`,
+  `last-fence == retired-fence == 4294967181`.
+- **UI**: `omnipha-ui.service` `active`, `Deck ready after 0.34s`, `rudder`
+  open fd shows only `Migrating schema to /mobi/phosh/osk/` (zero
+  `rudder-osk-dbus-CRITICAL`). Note: `/tmp/deck.log` and `/tmp/rudder.log`
+  were unlinked while open (`(deleted)` in `/proc/<pid>/fd/`) after the
+  post-NTP clock step from `1970` to `2026`.
+- **System / net / watchdog**: `is-system-running=running`,
+  `mb014-net-watchdog.service` `Result=success` / `ExecMainStatus=0`,
+  `/sys/fs/pstore` empty, `wlp1s0` (renamed from `wlan0`) `connected` and owns
+  default route (`metric 400`, `ip route get 1.1.1.1` -> `wlp1s0`), `usb0`
+  `metric 1000` rescue route + `a600000.usb` `configured` + `dnsmasq` `PID 454`,
+  PM8150B `0x1042` still `0x00`.
+
+### GitHub issue sync (all issues left open)
+
+- `#25`: `issuecomment-7892803022` (full hardware correction, telemetry, watch
+  log, `mp2650`/`da9313` maps, `upower`/`deck` audit; wall-charger swap still
+  pending physical test).
+- `#24`: `issuecomment-7892803386` (no-lock-screen boot + 10-min idle, touch
+  closed, live UI health).
+- `#23`: `issuecomment-7892803653` (Wi-Fi route metric fix, `soft_connect`
+  persistence, `cpufreq-dt` audit).
+- `#20`: `issuecomment-7892803928` (10-min 90 Hz DSI stability, post-root
+  `a650_sqe.fw`/`a650_gmu.bin` load, zero GPU faults).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`, `#25`.
