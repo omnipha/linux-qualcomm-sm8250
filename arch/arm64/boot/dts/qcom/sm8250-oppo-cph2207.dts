@@ -69,6 +69,10 @@
 		reg = <0x0 0x80000000 0x0 0x0>;
 	};
 
+	battery: battery {
+		compatible = "simple-battery";
+	};
+
 	gpio_keys: gpio-keys {
 		compatible = "gpio-keys";
 		label = "Volume keys";
@@ -402,7 +406,15 @@
 	status = "okay";
 };
 
+&gpi_dma0 {
+	status = "okay";
+};
+
 &gpi_dma1 {
+	status = "okay";
+};
+
+&gpi_dma2 {
 	status = "okay";
 };
 
@@ -412,6 +424,15 @@
 	zap-shader {
 		firmware-name = "qcom/sm8250/oppo/cph2207/a650_zap.mdt";
 	};
+};
+
+&i2c5 {
+	/*
+	 * DTBO 26 frag@73: MP2650 dual-cell charger @ 0x5c (400 kHz).
+	 * No upstream driver yet; enable bus for read-only probing.
+	 */
+	clock-frequency = <400000>;
+	status = "okay";
 };
 
 &i2c13 {
@@ -442,6 +463,23 @@
 		touchscreen-size-y = <12000>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_default &ts_reset_default>;
+	};
+};
+
+&i2c16 {
+	/*
+	 * DTBO 26 frag@74: BQ28Z610 fuel gauge @ 0x55 (100 kHz;
+	 * bq27541-battery with qcom,batt_bq28z610).  PM8150B internal FG
+	 * (0x4000) is disabled in stock DTBO 26 (qcom,external_gauge).
+	 * DA9313 @ 0x68 and RK826 @ 0x0a share this bus (no upstream drivers).
+	 */
+	clock-frequency = <100000>;
+	status = "okay";
+
+	fuel-gauge@55 {
+		compatible = "ti,bq28z610";
+		reg = <0x55>;
+		monitored-battery = <&battery>;
 	};
 };
 
@@ -636,6 +674,17 @@
 	};
 };
 
+&pm8150b_charger {
+	/*
+	 * CPH2207 uses a 2S battery charged by MP2650 (i2c5@0x5c) with
+	 * PM8150B CHARGING_ENABLE_CMD=0 at boot (dtbo26: qcom,chg_ctrl_by_vooc,
+	 * qcom,external_gauge, qcom,vbatt_num=<2>).  Expose USB-in telemetry
+	 * (online/usb_type/voltage/current) without writing charger registers.
+	 */
+	qcom,monitor-only;
+	status = "okay";
+};
+
 &pm8150_gpios {
 	/* DTBO 26: key_vol_up/down_default (gpio6/7, power-source 1, pull-up). */
 	volume_up_gpio: volume-up-default-state {
@@ -664,7 +713,15 @@
 	status = "okay";
 };
 
+&qupv3_id_0 {
+	status = "okay";
+};
+
 &qupv3_id_1 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
 	status = "okay";
 };
 
