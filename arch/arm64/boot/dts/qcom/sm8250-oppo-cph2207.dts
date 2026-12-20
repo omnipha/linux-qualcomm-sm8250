@@ -11,6 +11,7 @@
 /dts-v1/;
 
 #include <dt-bindings/arm/qcom,ids.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include "sm8250.dtsi"
 #include "pm8150.dtsi"
 #include "pm8150b.dtsi"
@@ -65,6 +66,16 @@
 	memory@80000000 {
 		device_type = "memory";
 		reg = <0x0 0x80000000 0x0 0x0>;
+	};
+
+	vreg_s4a_1p8: vreg-s4a-1p8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_s4a_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-allow-set-load;
+		regulator-always-on;
+		regulator-boot-on;
 	};
 
 	reserved-memory {
@@ -198,6 +209,17 @@
 			regulator-max-microvolt = <880000>;
 		};
 
+		/* DTB 12 regulator-pm8150-l6 (1.2 V); DTBO 26 frag@62 UFS vccq. */
+		vreg_l6a_1p2: ldo6 {
+			regulator-name = "pm8150_l6";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+		};
+
 		/* DTB 12 regulator-pm8150-l9 (0x124f80); mdss_dsi_ctrl0 vdda-1p2. */
 		vreg_l9a_1p2: ldo9 {
 			regulator-name = "pm8150_l9";
@@ -223,6 +245,17 @@
 			regulator-name = "pm8150_l14";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
+		};
+
+		/* DTB 12 regulator-pm8150-l17 (2.496-3.008 V); DTBO 26 frag@62 UFS vcc. */
+		vreg_l17a_3p0: ldo17 {
+			regulator-name = "pm8150_l17";
+			regulator-min-microvolt = <2856000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
 
@@ -368,6 +401,36 @@
 	gpio-reserved-ranges = <28 4>, <40 4>;
 };
 
+&ufs_mem_hc {
+	/*
+	 * Measured 2026-12-20 on CPH2207 (7.3.9-g03e7c126e8fe): leaving the
+	 * SoC interconnects property causes an immediate 13 s hard reset in
+	 * ufs_qcom_icc_init() -> icc_set_bw(MODE_MAX), even with panic=30.
+	 * Dropping interconnects lets devm_of_icc_get() return NULL and brings
+	 * up all LUNs on SAMSUNG KLUEG8UHDB-C2D1 cleanly.
+	 */
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+
+	/* DTB 12 ufshc@1d84000, DTBO 26 frag@62 (0xc3500 = 800000 uA). */
+	vcc-supply = <&vreg_l17a_3p0>;
+	vcc-max-microamp = <800000>;
+	vccq-supply = <&vreg_l6a_1p2>;
+	vccq-max-microamp = <800000>;
+	vccq2-supply = <&vreg_s4a_1p8>;
+	vccq2-max-microamp = <800000>;
+
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	/* DTBO 26 frag@61 (L5A 0.88 V, L9A 1.2 V). */
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+
+	status = "okay";
+};
+
 /*
  * DTB 12: controller @0xa600000; HS PHY @0x88e3000 is powered by
  * PM8150 L5/L12/L2.  Start as USB2 peripheral only: the QMP PHY,
@@ -399,7 +462,7 @@
  * by L2.  The extcon TLMM specifier includes 0x5b, but translation and
  * the board's Type-C role path are not yet proven; do not guess either.
  *
- * UFS is present in the stock tree, but is deliberately left disabled:
- * the first USB-SSH initramfs runs entirely in RAM.  Display, camera,
- * audio, UFS, USB3 and auxiliary processors remain unverified.
+ * UFS is enabled above for dedicated Debian rootfs storage on userdata.
+ * Display (simpledrm), camera, audio, USB3 and auxiliary processors remain
+ * unverified or pending separate bring-up issues.
  */
