@@ -610,4 +610,133 @@ calls ran with `timeout 30` (`60` for `fastboot boot`) and no pipes.
   `event0` (`pm8941_pwrkey`), `event1` (`Volume keys`), `/dev/i2c-13`, zero
   DRM/DSI/I2C errors, zero `devcoredump`s.
 
+## 2026-12-20 (16:10–16:26 UTC) — `#24` S6SY792 touch, `#20`/`#24` Adreno 650 GPU, UI autostart
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`abl`/`ocdt`/`xbl`/`vbmeta`/`dtbo`/`boot`/GPT untouched, backups verified).
+Branch `mb014-bringup`, commits `228f86e4a`, `28c15607b`, `d17083fb5`
+(clean build `7.3.9-gd17083fb56db #13 SMP PREEMPT`, `make ARCH=arm64 LLVM=1 W=1
+qcom/sm8250-oppo-cph2207.dtb` exited `0` with `0` warnings in
+`sm8250-oppo-cph2207.dts`; 2 pre-existing warnings in `sm8250.dtsi` and
+`pm8150b.dtsi`).
+
+### `#24` — S6SY792 touch (`0x48` on `i2c13`) resolved without flashing
+
+- Read-only flash readback (`0xD0`/`0xD1`/`0xD2` while holding `gpio38` high)
+  proved all 3 firmware chunks already stored in the IC's internal flash match
+  `odm` `tp/20135/FW_S6SY792_SAMSUNG_FAE.bin` (`206596` B, raw `TFIS`,
+  SHA-256 `d155a8a5d37da78a68f409da9a968e3f4cb57e769597152a3c16e45a89cc3d97`)
+  SHA-256 to SHA-256:
+  - `chunk0` (`0x2000`, `0x2ed9c`): `c71ecbf6c92e376d4a583da618d918239182fe71d3d31c0d5f147e25656a0ad1`
+  - `chunk1` (`0x34200`, `0x3600`): `e2df8b9908df6dd2510f69f15795468e40b17ff884a1fba6fa111a4fceb5a26e`
+  - `chunk2` (`0x3fc00`, `0x2f8`): `3a866774ccb031fdc67bd8c29eba2a3ae158712ca9c5991608f9fc9ccf0ed647`
+- Note: `FW_S6SY792_SAMSUNG.bin` (`206804` B) wraps the exact same `TFIS`
+  payload after an `0x50`-byte `FwUp!` header with a `0x80`-byte footer.
+- **Root cause of `BOOT_STATUS=0x10`**: TLMM left `gpio39` (`ts_int`) with its
+  default internal `pull down` while unclaimed (`gpio39 : in low ... pull
+  down`), keeping the S6SY792 in bootloader mode (`0x10`). No touch flash
+  writes were performed.
+- **Driver & DTS (`228f86e4a`, `28c15607b`, `d17083fb5`)**:
+  - Extended `drivers/input/touchscreen/s6sy761.c` minimally with chip data
+    for `samsung,s6sy792` (16-byte events, little-endian 16-bit coordinates,
+    `left_events` at byte `8`, skip `s6sy761`-only register `0x30` write),
+    optional active-low `reset-gpios`, and guarded `s6sy761_power_off()`.
+  - Added `touchscreen@48` on `&i2c13` (`vdd-supply = <&vreg_l1c_1p8>` enabled
+    before `avdd-supply = <&vreg_l13a_3p008>`, `reset-gpios = <&tlmm 38
+    GPIO_ACTIVE_LOW>`, `interrupts = <39 IRQ_TYPE_LEVEL_LOW>`,
+    `touchscreen-size-x = <1080>`, `touchscreen-size-y = <2400>`,
+    `ts_int_default` + `ts_reset_default` `bias-disable`).
+  - Dropped `regulator-always-on;` from `vreg_l1c_1p8` (`d17083fb5`).
+- **Measured on `7.3.9-gd17083fb56db`**:
+  - `s6sy761 13-0048: s6sy792 ready: devid=0x3792 panel=1080x2400 slots=10 fw=0x80`
+  - `/dev/input/event2` (`s6sy792`): `ABS_MT_SLOT` `0..9`,
+    `ABS_MT_POSITION_X` `0..1079`, `ABS_MT_POSITION_Y` `0..2399`,
+    `ABS_MT_TOUCH_MAJOR`/`MINOR` `0..255`, `ABS_MT_PRESSURE` `0..255`.
+  - `gpio38` = `out high func0 2mA no pull`, `gpio39` = `in high func0 2mA no pull`.
+  - `pm8150a_l1` (`vreg_l1c_1p8`): `state=enabled uV=1800000 users=1`;
+    `pm8150_l13` (`vreg_l13a_3p008`): `state=enabled uV=3008000 users=2`.
+  - Zero I2C errors. Physical finger touch check still pending before closing `#24`.
+- Verified copy of `FW_S6SY792_SAMSUNG_FAE.bin` staged at
+  `/lib/firmware/s6sy792_20135.bin` on `/dev/sda11` only (no blobs in git).
+
+### `#20` / `#24` — Adreno 650 GPU, `a650_zap`, and DSI PLL WARN
+
+- **DT & memory reservation (`28c15607b`)**: enabled `&gmu` and `&gpu` with
+  `zap-shader { firmware-name = "qcom/sm8250/oppo/cph2207/a650_zap.mdt"; };`
+  using existing `gpu_mem@8e21a000` (`0x2000` B, `no-map;`), matching stock
+  `dtb12` (`pil_gpu_region@8e21a000`, `qcom,chipid = <0x6050002>`, well clear
+  of `ramoops@b0000000`). Kept `/delete-property/ interconnects;` on
+  `&ufs_mem_hc`.
+- **Firmware on `/dev/sda11` only (never committed to git)**:
+  - Device-signed `a650_zap.{mdt,b00,b01,b02}` extracted read-only from
+    `vendor` in `lun0-super.bin` -> `/lib/firmware/qcom/sm8250/oppo/cph2207/`
+    (`mdt` `ac5e63db…53b5`, `b00` `ec9b9d5a…e0947`, `b01` `48091b54…6a4a`,
+    `b02` `a415e545…113`).
+  - `a650_gmu.bin` (`df79fa84…b01c`, `v2.1.8`) -> `/lib/firmware/qcom/`.
+  - Stock vendor `a650_sqe.fw` was version `0x93`, rejected by Linux `7.3.9`
+    (`Have version 93 need at least 95`); replaced on `/dev/sda11` with
+    host `linux-firmware` `a650_sqe.fw` version `0x112` (SHA-256
+    `c863ceac3a823af215205d7803776bfdc68098c2c2a5d2fd05b4aa77cd336b4b`).
+- **Measured on `7.3.9-gd17083fb56db`**:
+  - Expected early `-2` at `t=0.821 s` during `fb0` creation (prior to
+    `/dev/sda11` mount at `t=1.288 s`); on first DRM open (`t=3.981 s`),
+    `msm_dpu` loaded `qcom/a650_sqe.fw`, `qcom/a650_gmu.bin`, and
+    `[drm] Loaded GMU firmware v2.1.8`.
+  - `/dev/dri/renderD128` active; `gpu-initialized: 1`, `revision: 650
+    (06050002)`, `rbbm-status: 0x00000000`, `last-fence: 1032 == retired-fence:
+    1032`.
+  - `keel` runs with `WLR_RENDERER=auto` using `/dev/dri/card1`,
+    `/dev/dri/renderD128`, `dri_gbm.so`, `libEGL_mesa.so.0.0.0`,
+    `libGLESv2.so.2.1.0`, and `/dmabuf:` fds (`33`, `37`). Mesa `25.0.7-2+deb13u1`.
+  - **Zero** GPU faults, **zero** `devcoredump`s, and **empty**
+    `/sys/fs/pstore` on `7.3.9-gd17083fb56db` (and on restart of
+    `7.3.9-g28c15607b063`, which reached `last-fence: 2513`). Note: on the
+    very first `a650_sqe.fw` `0x112` boot (`7.3.9-g28c15607b063`), one
+    `hangcheck recover!` occurred at `t=19.983 s` (`fence 3d3`,
+    `status=0x00800005` = `GPU_BUSY_IGN_AHB|CP_BUSY`, `rb 1f64/1f64`,
+    `Atomic commit failed: Device or resource busy`), recovered cleanly, and
+    did not recur.
+  - `grim` captured crisp `1080x2400` lockscreen screenshots (`22K` on
+    `7.3.9-gd17083fb56db`, `28K` on `7.3.9-g28c15607b063`).
+- **DSI PLL(0) `t=0.51–0.54 s` WARN root cause (left untouched)**:
+  `dsi_phy_driver_probe()` -> `devm_of_clk_add_hw_provider()` ->
+  `clk_core_reparent_orphans()` -> `__clk_set_parent_after()` invokes
+  `dsi_pll_7nm_vco_prepare()` on boot-enabled orphan `disp_cc_mdss_pclk0_clk`
+  before `msm_dsi` configures dividers, failing lock (`status=0x00000000`) and
+  triggering `clk_core_disable`/`clk_core_unprepare` WARN. Non-fatal; PLL locks
+  cleanly once configured.
+
+### `#24` / `#23` — UI autostart & watchdog
+
+- Installed `/usr/local/sbin/omnipha-ui-start.sh` and enabled
+  `omnipha-ui.service` (`After=seatd.service mb014-usb-net.service ssh.service`,
+  `RuntimeDirectory=omnipha`, `RuntimeDirectoryMode=0700` so `pam_systemd`
+  tmpfs on `/run/user/0` cannot mask `wayland-0` on SSH login,
+  `StartLimitIntervalSec=60`/`StartLimitBurst=3` in `[Unit]`, selects
+  `msm_dpu`/`msm` card and `WLR_RENDERER=auto` when `/dev/dri/renderD128`
+  exists else `pixman`).
+- Final RSS on `7.3.9-gd17083fb56db`: `keel` `166568 KB`, `deck` `145512 KB`,
+  `rudder` `48604 KB`, `seatd` `1788 KB`.
+- Verified `mb014-net-watchdog.service` uses a monotonic `sleep 5` / `elapsed`
+  loop up to `LIMIT=600` (immune to the `1970 -> 2026` RTC jump; systemd's
+  `"56 years 11 months"` display was purely wall-clock delta) and exited
+  `0/SUCCESS` after `5 s`.
+
+### Final verified device state (`7.3.9-gd17083fb56db`, `boot-final-gpu-touch-d17083fb5.img`)
+
+- Boot image SHA-256:
+  `da4bc587d6b2fba11495fc6dc4c2d271131cc109c169155dcfe2938e0abd3159`
+  (`/home/gregor/mb014-work/debian-head-boot/final-gpu-touch-d17083fb5/`,
+  rollback `debian-persistent-boot/` untouched).
+- Live persistent Debian `trixie` (`cph2207`) on `/dev/sda11` over USB-C NCM
+  key-only SSH (`172.16.42.1`), `systemctl is-system-running = running`,
+  `mb014-net-watchdog.service` (`0/SUCCESS`), `omnipha-ui.service` (`active
+  (running)`, Freedreno GLES2 + `dmabuf`), `card1-DSI-1`
+  `connected`/`enabled`/`On`, backlight `400/400`, `event0` (`pm8941_pwrkey`),
+  `event1` (`Volume keys`), `event2` (`s6sy792`), zero DRM/DSI/I2C/GPU errors,
+  zero `devcoredump`s, empty `/sys/fs/pstore`.
+- Pending physical checks: panel visual check (`#20`), finger touch (`#24`),
+  and physical button presses (`#24`).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
