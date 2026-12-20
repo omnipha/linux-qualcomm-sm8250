@@ -1,6 +1,6 @@
 # Linux on Qualcomm SM8250
 
-Mainline-based Linux kernel tree for devices using the Qualcomm Snapdragon 865 platform (`SM8250`, including 865+ and 870). The first measured target is the OnePlus 8 Pro (`instantnoodlep`).
+Mainline-based Linux kernel tree for devices using the Qualcomm Snapdragon 865 platform (`SM8250`, including 865+ and 870). The measured targets are the OnePlus 8 Pro (`instantnoodlep`) and the OPPO Find X3 Neo (`CPH2207`).
 
 This is a kernel source tree, not a bootable image and not an installer.
 
@@ -16,11 +16,12 @@ The GitLab URL currently redirects to `gitlab.nura.eco`.
 
 ## Devices
 
-The table lists every device tree in this tree, using the real `model` property of each source file. A device tree does not by itself prove working hardware support. "Device tree present" means Omnipha has not tested that device; only one OnePlus 8 Pro has been measured ([status](Documentation/instantnoodlep/STATUS.md)).
+The table lists every device tree in this tree, using the real `model` property of each source file. A device tree does not by itself prove working hardware support. "Device tree present" means Omnipha has not tested that device; two devices have measured status pages: the OnePlus 8 Pro ([status](Documentation/instantnoodlep/STATUS.md)) and the OPPO Find X3 Neo ([status](Documentation/cph2207/STATUS.md)).
 
 | Device | Codename | Status |
 |---|---|---|
 | OnePlus 8 Pro (`instantnoodlep`) | `instantnoodlep` | Boots with a custom setup; partial measured support |
+| OPPO Find X3 Neo (`CPH2207`) | `OP4F0BL1` (`hima`) | Measured on Linux 7.3.9: boot, Debian rootfs, display, touch, Wi-Fi, UI; [status](Documentation/cph2207/STATUS.md) |
 | OnePlus 8T (`kebab`) | `kebab` | Device tree present; not tested by Omnipha |
 | Lenovo Xiaoxin Pad Pro 12.6 (`q706f`) | `q706f` | Device tree present; not tested by Omnipha |
 | Samsung Galaxy S20 (`x1q`) | `x1q` | Device tree present; not tested by Omnipha |
@@ -33,7 +34,7 @@ The table lists every device tree in this tree, using the real `model` property 
 | Qualcomm SM8250 HDK (`sm8250-hdk`) | `sm8250-hdk` | Device tree present; not tested by Omnipha |
 | Qualcomm SM8250 MTP (`sm8250-mtp`) | `sm8250-mtp` | Device tree present; not tested by Omnipha |
 
-Measurements apply only to the single device they were recorded on. See the [measured OnePlus 8 Pro status](Documentation/instantnoodlep/STATUS.md) and the repository rules in [AGENTS.md](AGENTS.md).
+Measurements apply only to the single device they were recorded on. See the measured device statuses ([OnePlus 8 Pro](Documentation/instantnoodlep/STATUS.md), [OPPO Find X3 Neo](Documentation/cph2207/STATUS.md)) and the repository rules in [AGENTS.md](AGENTS.md).
 
 ## Measured on one OnePlus 8 Pro
 
