@@ -1349,4 +1349,94 @@ Touch (`#24`) is closed per owner confirmation (not re-tested here).
 - **Not tested remotely**: physical USB-C cable unplug/replug (VBUS/CC/PHY
   hardware path requires physical access).
 
-Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
+## 2026-12-20 (18:45–18:52 UTC) — `#25` battery/charging (`bq28z610-0` + read-only `pm8150b-charger`)
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`timeout 60`, `reboot bootloader` between boots; no boot-critical flashes).
+Kernel: `7.3.9-gd4fa6edb0aec #19 SMP PREEMPT` (branch `mb014-bringup`, commits
+`6d527c058` and `d4fa6edb0`, `boot-batt-d4fa6edb0.img`, SHA-256
+`e4b96a1247772fa5635c1f9d951611e82c89d6ce0910fb0adcbd2cea6699c2b0`).
+No SSIDs, BSSIDs, MACs, or credentials are recorded or committed.
+Touch (`#24`) and Wi-Fi NM profile remain untouched.
+
+### Hardware finding (why `pm8150b_fg` / `pm8150l` / `qcom_smbx` were not used)
+
+- Stock `dtbo26.dts` and live PM8150B regmap (`0-02`) prove CPH2207 (`20828`,
+  2S dual-cell 4500 mAh / 2×2225 mAh SuperVOOC 2.0) does **not** use
+  `pm8150b_fg` (`qpnp,fg` has `status = "disabled"` in `dtbo26.dts`; live regs
+  `4009=4a`, `400a=4a`, `4106..411b=00`), and `pm8150l` (`pmic@4`/`pmic@5`)
+  has no charger or fuel-gauge block.
+- Stock `dtbo26.dts` (`qcom,external_gauge`, `qcom,vbatt_num = <2>`,
+  `qcom,chg_ctrl_by_vooc`):
+  - **Fuel gauge**: `bq27541-battery@55` (`qcom,batt_bq28z610`) on
+    `qupv3_se16_i2c` (`&i2c16`, `888000.i2c`, `gpio48`/`49`, `100 kHz`),
+    matching upstream `sm8250-oneplus-kebab.dts` (`ti,bq28z610`).
+  - **Primary 2S charger**: `mp2650-charger@5c` on `qupv3_se5_i2c` (`&i2c5`,
+    `994000.i2c`, `gpio12`/`13`, `400 kHz`); `da9313-divider@68` and
+    `rk826_fastcg@0a` share `i2c16`. None of these three have upstream drivers
+    in Linux `7.3.9`.
+  - **PM8150B `charger@1000`** (`qcom_pm8150b_charger.c`,
+    `CONFIG_CHARGER_QCOM_SMB5=y`, not `qcom_smbx.c`/`SMB2`): live
+    `CHARGING_ENABLE_CMD` (`0x1042`) is `0x00` (buck charging disabled), while
+    USB-in/APSD/Type-C/ADC (`0x110b=95`, `0x1306=01`, `0x1308=01`, `0x1506=04`,
+    `usb_in_v_div_16=5.03 V`) are active.
+- Required configs were already enabled in `omnipha_sm8250_defconfig` and
+  `/home/gregor/mb014-build/.config`: `CONFIG_BATTERY_BQ27XXX=y`,
+  `CONFIG_BATTERY_BQ27XXX_I2C=y` (`CONFIG_BATTERY_BQ27XXX_DT_UPDATES_NVM` unset),
+  `CONFIG_CHARGER_QCOM_SMB5=y`, `CONFIG_QCOM_SPMI_ADC5=m`,
+  `CONFIG_I2C_QCOM_GENI=y`, `CONFIG_QCOM_GPI_DMA=y`.
+
+### Commits
+
+- `6d527c058` (`drivers/power/supply/qcom_pm8150b_charger.c`): add opt-in DT
+  boolean `qcom,monitor-only` so boards with an external 2S charger expose
+  read-only USB telemetry (`online`, `usb_type`, `voltage_now`, `current_now`,
+  `status`, `health`) and plugin/source/ICL IRQs without executing
+  `smb5_init_hw()`, `policy_work`, `wdog-bark` pets, `smb5_stop()` suspend, or
+  any register/sysfs writes (`property_is_writeable() == 0`, `-EROFS`).
+  `checkpatch.pl`: `0` errors, `0` warnings.
+- `d4fa6edb0` (`arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`): add
+  `battery` (`simple-battery`), enable `gpi_dma0`/`qupv3_id_0`/`i2c5`
+  (`400 kHz`, no child driver), `gpi_dma2`/`qupv3_id_2`/`i2c16` (`100 kHz`)
+  with `fuel-gauge@55` (`ti,bq28z610`, `monitored-battery = <&battery>`), and
+  `pm8150b_charger` with `qcom,monitor-only`. `make W=1`: `0` warnings in
+  board DTS (`2` pre-existing in `sm8250.dtsi` and `pm8150b.dtsi`).
+
+### Measured `/sys/class/power_supply`, `upower`, UI & I2C probes
+
+- Booted cleanly (`reboot bootloader` `dev 003 -> 004` in `7 s`, `fastboot boot`
+  `2.451 s / 0.092 s`, NCM `6 s`, SSH `2 s`, `is-system-running=running`,
+  `mb014-net-watchdog.service` `Result=success`, `/sys/fs/pstore` empty,
+  Wi-Fi `wlp1s0` default route intact).
+- **`/sys/class/power_supply/bq28z610-0`** (`Battery`, TI):
+  `present=1`, `technology=Li-ion`, `health=Good`, `capacity=100`,
+  `voltage_now=8556000` -> `8552000` uV (2S pack), `current_now=35000` ->
+  `14000` -> `10000` -> `7000` -> `0` uA (`status=Charging` -> `Not charging`),
+  `power_avg=300000` uW, `charge_full_design=2225000` uAh,
+  `charge_full=1504000` uAh (`67.6%` SOH), `charge_now=1501000` uAh,
+  `cycle_count=846`, `temp=281` -> `282` (`28.1–28.2 °C`),
+  `time_to_full_now=420` s (while charging).
+- **`/sys/class/power_supply/pm8150b-charger`** (`USB`, read-only):
+  `online=1`, `usb_type=Unknown [SDP] DCP CDP C PD PD_PPS`,
+  `voltage_now=5032512` (`4976464–5044976`) uV, `current_now=0` uA,
+  `status=Not charging`, `health=Good`, `charging_enabled=0`,
+  `float_voltage_cfg=0x4d (4370000 uV)`. Writing `charging_enabled` failed
+  with `Permission denied` (`-r--r--r--`) and PM8150B `0x1042` remained `0x00`.
+- **IRQs registered**: `888000.i2c` (IRQ `163`, `633`), `994000.i2c` (IRQ
+  `164`, `1`), `usbin-plugin` (`190`), `usbin-icl-change` (`191`),
+  `usbin-src-change` (`192`).
+- **`upower -d` & `deck` UI**: exposed `battery_bq28z610_0` (`19.066 Wh`
+  design, `12.8878 Wh` full, `8.569 V`, `100%`, `charging`),
+  `line_power_pm8150b_charger` (`online: yes`), and `DisplayDevice`. Visually
+  verified `/root/shot-i25-batt.png` (`22K`, kept off git) shows full-battery
+  + charging-bolt icon in `deck`'s top bar.
+- **Read-only I2C scan**: `i2c-5 0x5c` (`mp2650`) ACK (`0x80`),
+  `i2c-16 0x55` (`bq28z610`) ACK (`0x80`), `i2c-16 0x68` (`da9313`) ACK
+  (`0xa1`), `i2c-16 0x0a` (`rk826`) ENXIO (asleep/unpowered).
+- **Pending physical test**: wall-charger state transition (unplug laptop
+  USB-C -> wait 5 s -> plug wall charger -> wait 10 s -> plug back into
+  laptop). Logger `/root/i25-chg-watch.sh` is running (`PID 924`, 30 min cap)
+  writing every transition to `/root/i25-chg-watch.log`.
+
+Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`, `#25`.
