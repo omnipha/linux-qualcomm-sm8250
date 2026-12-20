@@ -28,6 +28,8 @@
 #define S6SY761_READ_ONE_EVENT		0x60
 #define S6SY761_READ_ALL_EVENT		0x61
 #define S6SY761_CLEAR_EVENT_STACK	0x62
+#define S6SY792_REFRESH_RATE_SWITCH	0x40
+#define S6SY792_GAME_MODE		0x45
 #define S6SY761_APPLICATION_MODE	0xe4
 
 /* events */
@@ -95,6 +97,16 @@
 #define S6SY761_MAX_FINGERS		10
 
 #define S6SY761_DEV_NAME	"s6sy761"
+
+static unsigned int s6sy792_report_rate;
+module_param(s6sy792_report_rate, uint, 0444);
+MODULE_PARM_DESC(s6sy792_report_rate,
+		 "Optional S6SY792 refresh/report rate register (0x40) in Hz (0=off/default, 60, 90, 120, 240)");
+
+static unsigned int s6sy792_game_mode;
+module_param(s6sy792_game_mode, uint, 0444);
+MODULE_PARM_DESC(s6sy792_game_mode,
+		 "Optional S6SY792 game/rate-whitelist register (0x45) value (0=off/default, 1..254)");
 
 struct s6sy761_chip_info {
 	const char *name;
@@ -197,8 +209,6 @@ static void s6sy761_report_coordinates(struct s6sy761_data *sdata,
 	input_report_abs(sdata->input, ABS_MT_TOUCH_MAJOR, major);
 	input_report_abs(sdata->input, ABS_MT_TOUCH_MINOR, minor);
 	input_report_abs(sdata->input, ABS_MT_PRESSURE, z);
-
-	input_sync(sdata->input);
 }
 
 static void s6sy761_report_release(struct s6sy761_data *sdata,
@@ -206,38 +216,42 @@ static void s6sy761_report_release(struct s6sy761_data *sdata,
 {
 	input_mt_slot(sdata->input, tid);
 	input_mt_report_slot_state(sdata->input, MT_TOOL_FINGER, false);
-
-	input_sync(sdata->input);
 }
 
-static void s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event)
+static bool s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event)
 {
 	u8 tid;
 	u8 touch_state;
 
 	if (unlikely(!(event[0] & S6SY761_MASK_TID)))
-		return;
+		return false;
 
 	tid = ((event[0] & S6SY761_MASK_TID) >> 2) - 1;
+	if (unlikely(tid >= sdata->tx_channel))
+		return false;
+
 	touch_state = (event[0] & S6SY761_MASK_TOUCH_STATE) >> 6;
 
 	switch (touch_state) {
 
 	case S6SY761_TS_NONE:
-		break;
+		return false;
 	case S6SY761_TS_RELEASE:
 		s6sy761_report_release(sdata, event, tid);
-		break;
+		return true;
 	case S6SY761_TS_PRESS:
 	case S6SY761_TS_MOVE:
 		s6sy761_report_coordinates(sdata, event, tid);
-		break;
+		return true;
 	}
+
+	return false;
 }
 
 static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 {
 	u8 event_size = sdata->chip->event_size;
+	bool reported = false;
 	int i;
 
 	for (i = 0; i < n_events; i++) {
@@ -245,12 +259,12 @@ static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 		u8 event_id = event[0] & S6SY761_MASK_EID;
 
 		if (!event[0])
-			return;
+			break;
 
 		switch (event_id) {
 
 		case S6SY761_EVENT_ID_COORDINATE:
-			s6sy761_handle_coordinates(sdata, event);
+			reported |= s6sy761_handle_coordinates(sdata, event);
 			break;
 
 		case S6SY761_EVENT_ID_STATUS:
@@ -259,6 +273,11 @@ static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 		default:
 			break;
 		}
+	}
+
+	if (reported) {
+		input_mt_sync_frame(sdata->input);
+		input_sync(sdata->input);
 	}
 }
 
@@ -282,8 +301,18 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
 
 	n_events = sdata->data[sdata->chip->left_events_offset] &
 		   S6SY761_MASK_LEFT_EVENTS;
-	if (unlikely(n_events > S6SY761_EVENT_COUNT - 1))
+	if (unlikely(n_events > S6SY761_EVENT_COUNT - 1)) {
+		dev_warn_ratelimited(&sdata->client->dev,
+				     "event buffer overflow (%u), clearing stack\n",
+				     n_events);
+		ret = i2c_smbus_write_byte(sdata->client,
+					   S6SY761_CLEAR_EVENT_STACK);
+		if (ret < 0)
+			dev_err_ratelimited(&sdata->client->dev,
+					    "failed to clear event stack: %d\n",
+					    ret);
 		return IRQ_HANDLED;
+	}
 
 	if (n_events) {
 		ret = s6sy761_read_events(sdata, n_events);
@@ -330,6 +359,68 @@ static struct attribute *s6sy761_sysfs_attrs[] = {
 	NULL
 };
 ATTRIBUTE_GROUPS(s6sy761_sysfs);
+
+static void s6sy792_apply_optional_modes(struct s6sy761_data *sdata)
+{
+	int ret;
+
+	if (s6sy792_report_rate) {
+		if (s6sy792_report_rate == 60 || s6sy792_report_rate == 90 ||
+		    s6sy792_report_rate == 120 || s6sy792_report_rate == 240) {
+			ret = i2c_smbus_write_byte_data(sdata->client,
+							S6SY792_REFRESH_RATE_SWITCH,
+							s6sy792_report_rate);
+			if (ret < 0) {
+				dev_warn(&sdata->client->dev,
+					 "failed to set s6sy792_report_rate=%u: %d\n",
+					 s6sy792_report_rate, ret);
+			} else {
+				ret = i2c_smbus_read_byte_data(sdata->client,
+							       S6SY792_REFRESH_RATE_SWITCH);
+				if (ret < 0)
+					dev_warn(&sdata->client->dev,
+						 "s6sy792_report_rate=%u written (readback failed: %d)\n",
+						 s6sy792_report_rate, ret);
+				else
+					dev_info(&sdata->client->dev,
+						 "s6sy792_report_rate=%u written (readback=0x%02x)\n",
+						 s6sy792_report_rate, ret);
+			}
+		} else {
+			dev_warn(&sdata->client->dev,
+				 "ignoring unsupported s6sy792_report_rate=%u (expected 0, 60, 90, 120, or 240)\n",
+				 s6sy792_report_rate);
+		}
+	}
+
+	if (s6sy792_game_mode) {
+		if (s6sy792_game_mode <= 254) {
+			ret = i2c_smbus_write_byte_data(sdata->client,
+							S6SY792_GAME_MODE,
+							s6sy792_game_mode);
+			if (ret < 0) {
+				dev_warn(&sdata->client->dev,
+					 "failed to set s6sy792_game_mode=%u: %d\n",
+					 s6sy792_game_mode, ret);
+			} else {
+				ret = i2c_smbus_read_byte_data(sdata->client,
+							       S6SY792_GAME_MODE);
+				if (ret < 0)
+					dev_warn(&sdata->client->dev,
+						 "s6sy792_game_mode=%u written (readback failed: %d)\n",
+						 s6sy792_game_mode, ret);
+				else
+					dev_info(&sdata->client->dev,
+						 "s6sy792_game_mode=%u written (readback=0x%02x)\n",
+						 s6sy792_game_mode, ret);
+			}
+		} else {
+			dev_warn(&sdata->client->dev,
+				 "ignoring unsupported s6sy792_game_mode=%u (expected 0..254)\n",
+				 s6sy792_game_mode);
+		}
+	}
+}
 
 static int s6sy761_power_on(struct s6sy761_data *sdata)
 {
@@ -406,6 +497,8 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
 						S6SY761_MASK_TOUCH);
 		if (ret)
 			return ret;
+	} else {
+		s6sy792_apply_optional_modes(sdata);
 	}
 
 	return 0;
