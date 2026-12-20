@@ -316,21 +316,46 @@
 	};
 };
 
+&gmu {
+	status = "okay";
+};
+
 &gpi_dma1 {
 	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		firmware-name = "qcom/sm8250/oppo/cph2207/a650_zap.mdt";
+	};
 };
 
 &i2c13 {
 	/*
 	 * DTBO 26 frag@64: S6SY792 @ 0x48 (IRQ gpio39, active-low reset gpio38,
-	 * vcc_1v8=L1C, vdd_2v8=L13A on DVT).  Measured 2026-12-20 on CPH2207:
-	 * 0x48 ACKs DEVICE_ID=0xb0 0x37 0x92 and BOOT_STATUS(0x55)=0x10
-	 * (bootloader mode; 0x20 absent).  No touchscreen node is added yet
-	 * because mainline s6sy761 rejects BOOT_STATUS 0x10 (-ENODEV) pending
-	 * touch firmware bring-up.
+	 * vcc_1v8=L1C, vdd_dvt_2v8=L13A on DVT).  Enable vdd (1.8 V) before
+	 * avdd (3.008 V) to match vendor power sequencing.  Keep
+	 * regulator-always-on on vreg_l1c_1p8 until s6sy792 binds cleanly
+	 * with BOOT_STATUS=0x20.
 	 */
 	clock-frequency = <400000>;
 	status = "okay";
+
+	touchscreen@48 {
+		compatible = "samsung,s6sy792";
+		reg = <0x48>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <39 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&vreg_l1c_1p8>;
+		avdd-supply = <&vreg_l13a_3p008>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2400>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_int_default &ts_reset_default>;
+	};
 };
 
 &mdss {
@@ -445,6 +470,22 @@
 		function = "mdp_vsync";
 		drive-strength = <2>;
 		bias-pull-down;
+	};
+
+	/* DTB 12 pmx_ts_int_active_oplus (gpio39, drv 2, bias-disable). */
+	ts_int_default: ts-int-default-state {
+		pins = "gpio39";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* DTB 12 pmx_ts_reset_active_oplus (gpio38, drv 2, bias-disable). */
+	ts_reset_default: ts-reset-default-state {
+		pins = "gpio38";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
 	};
 };
 
