@@ -32,12 +32,17 @@
 #define S6SY792_GAME_MODE		0x45
 #define S6SY761_APPLICATION_MODE	0xe4
 
-/* events */
+/* status types */
+#define S6SY761_EVENT_ERR		0x01
 #define S6SY761_EVENT_INFO		0x02
 #define S6SY761_EVENT_VENDOR_INFO	0x07
 
+/* error status ids */
+#define S6SY792_ERR_EVENT_QUEUE_FULL	0x01
+
 /* info */
 #define S6SY761_INFO_BOOT_COMPLETE	0x00
+#define S6SY792_INFO_WDG_RESET		0x20
 
 /* firmware status */
 #define S6SY761_FW_OK			0x80
@@ -108,6 +113,11 @@ module_param(s6sy792_game_mode, uint, 0444);
 MODULE_PARM_DESC(s6sy792_game_mode,
 		 "Optional S6SY792 game/rate-whitelist register (0x45) value (0=off/default, 1..254)");
 
+static bool s6sy792_always_clear_stack = true;
+module_param(s6sy792_always_clear_stack, bool, 0644);
+MODULE_PARM_DESC(s6sy792_always_clear_stack,
+		 "Write CLEAR_EVENT_STACK (0x62) after draining every S6SY792 IRQ stack (default=true)");
+
 struct s6sy761_chip_info {
 	const char *name;
 	u8 event_size;
@@ -149,6 +159,20 @@ struct s6sy761_data {
 
 	u16 devid;
 	u8 tx_channel;
+
+	unsigned long stat_irqs;
+	unsigned long stat_empty;
+	unsigned long stat_overflow;
+	unsigned long stat_queue_full;
+	unsigned long stat_wdg_reset;
+	unsigned long stat_status;
+	unsigned long stat_coord;
+	unsigned long stat_frames;
+	unsigned long stat_read_all;
+	unsigned long stat_read_err;
+	unsigned long stat_clear_ok;
+	unsigned long stat_clear_err;
+	u8 stat_max_left;
 };
 
 /*
@@ -218,7 +242,50 @@ static void s6sy761_report_release(struct s6sy761_data *sdata,
 	input_mt_report_slot_state(sdata->input, MT_TOOL_FINGER, false);
 }
 
-static bool s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event)
+static void s6sy761_flush_frame(struct s6sy761_data *sdata,
+				bool *reported, u32 *seen_slots)
+{
+	if (!*reported)
+		return;
+
+	input_mt_sync_frame(sdata->input);
+	input_sync(sdata->input);
+	sdata->stat_frames++;
+	*reported = false;
+	*seen_slots = 0;
+}
+
+static void s6sy761_release_all_slots(struct s6sy761_data *sdata)
+{
+	int j;
+
+	for (j = 0; j < sdata->tx_channel; j++) {
+		input_mt_slot(sdata->input, j);
+		input_mt_report_slot_state(sdata->input, MT_TOOL_FINGER, false);
+	}
+	input_mt_sync_frame(sdata->input);
+	input_sync(sdata->input);
+	sdata->stat_frames++;
+}
+
+static int s6sy761_clear_event_stack(struct s6sy761_data *sdata)
+{
+	int ret;
+
+	ret = i2c_smbus_write_byte(sdata->client, S6SY761_CLEAR_EVENT_STACK);
+	if (ret < 0) {
+		sdata->stat_clear_err++;
+		dev_err_ratelimited(&sdata->client->dev,
+				    "failed to clear event stack: %d\n", ret);
+	} else {
+		sdata->stat_clear_ok++;
+	}
+
+	return ret;
+}
+
+static bool s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event,
+				       bool *reported, u32 *seen_slots)
 {
 	u8 tid;
 	u8 touch_state;
@@ -231,27 +298,72 @@ static bool s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event)
 		return false;
 
 	touch_state = (event[0] & S6SY761_MASK_TOUCH_STATE) >> 6;
+	if (touch_state == S6SY761_TS_NONE)
+		return false;
+
+	/*
+	 * If a queued stack drain holds two samples for the same finger slot,
+	 * flush the earlier frame first so intermediate motion is not dropped.
+	 */
+	if (*seen_slots & BIT(tid))
+		s6sy761_flush_frame(sdata, reported, seen_slots);
 
 	switch (touch_state) {
-
-	case S6SY761_TS_NONE:
-		return false;
 	case S6SY761_TS_RELEASE:
 		s6sy761_report_release(sdata, event, tid);
-		return true;
+		break;
 	case S6SY761_TS_PRESS:
 	case S6SY761_TS_MOVE:
 		s6sy761_report_coordinates(sdata, event, tid);
-		return true;
+		break;
+	default:
+		return false;
 	}
 
-	return false;
+	*seen_slots |= BIT(tid);
+	*reported = true;
+	sdata->stat_coord++;
+	return true;
+}
+
+static void s6sy761_handle_status(struct s6sy761_data *sdata, u8 *event,
+				  bool *reported, u32 *seen_slots)
+{
+	u8 stype = (event[0] >> 2) & 0xf;
+	u8 status_id = event[1];
+	int ret;
+
+	sdata->stat_status++;
+
+	if (!sdata->chip->is_s6sy792)
+		return;
+
+	if (stype == S6SY761_EVENT_INFO &&
+	    status_id == S6SY761_INFO_BOOT_COMPLETE &&
+	    event[2] == S6SY792_INFO_WDG_RESET) {
+		sdata->stat_wdg_reset++;
+		dev_warn_ratelimited(&sdata->client->dev,
+				     "watchdog reset detected, re-enabling sensing\n");
+		ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+		if (ret < 0)
+			dev_err_ratelimited(&sdata->client->dev,
+					    "failed to re-enable sensing: %d\n",
+					    ret);
+	} else if (stype == S6SY761_EVENT_ERR &&
+		   status_id == S6SY792_ERR_EVENT_QUEUE_FULL) {
+		sdata->stat_queue_full++;
+		dev_warn_ratelimited(&sdata->client->dev,
+				     "event queue full, releasing slots\n");
+		s6sy761_flush_frame(sdata, reported, seen_slots);
+		s6sy761_release_all_slots(sdata);
+	}
 }
 
 static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 {
 	u8 event_size = sdata->chip->event_size;
 	bool reported = false;
+	u32 seen_slots = 0;
 	int i;
 
 	for (i = 0; i < n_events; i++) {
@@ -264,10 +376,13 @@ static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 		switch (event_id) {
 
 		case S6SY761_EVENT_ID_COORDINATE:
-			reported |= s6sy761_handle_coordinates(sdata, event);
+			s6sy761_handle_coordinates(sdata, event,
+						   &reported, &seen_slots);
 			break;
 
 		case S6SY761_EVENT_ID_STATUS:
+			s6sy761_handle_status(sdata, event,
+					      &reported, &seen_slots);
 			break;
 
 		default:
@@ -275,10 +390,7 @@ static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
 		}
 	}
 
-	if (reported) {
-		input_mt_sync_frame(sdata->input);
-		input_sync(sdata->input);
-	}
+	s6sy761_flush_frame(sdata, &reported, &seen_slots);
 }
 
 static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
@@ -287,42 +399,55 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
 	int ret;
 	u8 n_events;
 
+	sdata->stat_irqs++;
+
 	ret = i2c_smbus_read_i2c_block_data(sdata->client,
 					    S6SY761_READ_ONE_EVENT,
 					    sdata->chip->event_size,
 					    sdata->data);
 	if (ret < 0) {
+		sdata->stat_read_err++;
 		dev_err(&sdata->client->dev, "failed to read events\n");
 		return IRQ_HANDLED;
 	}
 
-	if (!sdata->data[0])
+	if (!sdata->data[0]) {
+		sdata->stat_empty++;
+		if (sdata->chip->is_s6sy792 && s6sy792_always_clear_stack)
+			s6sy761_clear_event_stack(sdata);
 		return IRQ_HANDLED;
+	}
 
 	n_events = sdata->data[sdata->chip->left_events_offset] &
 		   S6SY761_MASK_LEFT_EVENTS;
+	if (n_events > sdata->stat_max_left)
+		sdata->stat_max_left = n_events;
 	if (unlikely(n_events > S6SY761_EVENT_COUNT - 1)) {
+		sdata->stat_overflow++;
 		dev_warn_ratelimited(&sdata->client->dev,
 				     "event buffer overflow (%u), clearing stack\n",
 				     n_events);
-		ret = i2c_smbus_write_byte(sdata->client,
-					   S6SY761_CLEAR_EVENT_STACK);
-		if (ret < 0)
-			dev_err_ratelimited(&sdata->client->dev,
-					    "failed to clear event stack: %d\n",
-					    ret);
+		s6sy761_clear_event_stack(sdata);
 		return IRQ_HANDLED;
 	}
 
 	if (n_events) {
+		sdata->stat_read_all++;
 		ret = s6sy761_read_events(sdata, n_events);
 		if (ret < 0) {
+			sdata->stat_read_err++;
 			dev_err(&sdata->client->dev, "failed to read events\n");
+			if (sdata->chip->is_s6sy792 &&
+			    s6sy792_always_clear_stack)
+				s6sy761_clear_event_stack(sdata);
 			return IRQ_HANDLED;
 		}
 	}
 
-	s6sy761_handle_events(sdata, n_events +  1);
+	s6sy761_handle_events(sdata, n_events + 1);
+
+	if (sdata->chip->is_s6sy792 && s6sy792_always_clear_stack)
+		s6sy761_clear_event_stack(sdata);
 
 	return IRQ_HANDLED;
 }
@@ -354,8 +479,33 @@ static ssize_t s6sy761_sysfs_devid(struct device *dev,
 
 static DEVICE_ATTR(devid, 0444, s6sy761_sysfs_devid, NULL);
 
+static ssize_t stats_show(struct device *dev,
+			  struct device_attribute *attr, char *buf)
+{
+	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf,
+			  "irq=%lu empty=%lu overflow=%lu queue_full=%lu wdg_reset=%lu status=%lu coord=%lu frames=%lu read_all=%lu read_err=%lu clear_ok=%lu clear_err=%lu max_left=%u\n",
+			  READ_ONCE(sdata->stat_irqs),
+			  READ_ONCE(sdata->stat_empty),
+			  READ_ONCE(sdata->stat_overflow),
+			  READ_ONCE(sdata->stat_queue_full),
+			  READ_ONCE(sdata->stat_wdg_reset),
+			  READ_ONCE(sdata->stat_status),
+			  READ_ONCE(sdata->stat_coord),
+			  READ_ONCE(sdata->stat_frames),
+			  READ_ONCE(sdata->stat_read_all),
+			  READ_ONCE(sdata->stat_read_err),
+			  READ_ONCE(sdata->stat_clear_ok),
+			  READ_ONCE(sdata->stat_clear_err),
+			  READ_ONCE(sdata->stat_max_left));
+}
+
+static DEVICE_ATTR_RO(stats);
+
 static struct attribute *s6sy761_sysfs_attrs[] = {
 	&dev_attr_devid.attr,
+	&dev_attr_stats.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(s6sy761_sysfs);
