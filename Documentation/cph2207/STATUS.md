@@ -473,4 +473,141 @@ owner decision (2026-12-20) after verifying the local stock backup manifests
 - **Device state left**: live Debian `trixie` (`cph2207`) on `/dev/sda11`,
   reachable over USB-C NCM key-only SSH (`172.16.42.1`).
 
+## 2026-12-20 (16:10–16:40 CET) — `#20` native AMOLED (DVT `L13A`), `icc_set_bw` follow-up, `#24` modules + keys + `i2c13` (`s6sy792@48`)
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, `prj_version=20828`,
+serial redacted; backups verified). Persistent flash partitions (`abl`, `ocdt`,
+`xbl`, `vbmeta`, `dtbo`, `boot`) and GPT untouched; rollback image
+`debian-persistent-boot/boot-debian-cph2207.img` kept untouched. All `fastboot`
+calls ran with `timeout 30` (`60` for `fastboot boot`) and no pipes.
+
+### Commits & build verification (`mb014-bringup`)
+
+- `4449b3234`: `drivers/gpu/drm/panel/panel-samsung-amb655x.c` — added optional
+  `enable_seq`/`off_seq` hooks on `amb655x_desc` and wired `amb655xl08_enable()`
+  (DTBO 26 `post-on-backlight`: HS mode, `34 ms` @ 60 Hz / `24 ms` @ 90 Hz,
+  `0x9f 5a 5a`, `0x29`, `0x9f a5 a5`, no `0x13`) and `amb655xl08_off()`
+  (`0x29` `20 ms`, `0x28` `22 ms`, `0x10` `120 ms`, no `0x9f`). OnePlus
+  `amb655x` behavior is unchanged.
+- `760695821`: `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts` — switched
+  `&display_panel` `vdd-supply` to DVT `&vreg_l13a_3p008` (`pm8150_l13`),
+  enabled `&pon_pwrkey` and `gpio-keys` (`pm8150_gpios` 6/7 volume keys), added
+  `vreg_l1c_1p8` (`pm8150a_l1`, temporarily `regulator-always-on`), and enabled
+  `&gpi_dma1`, `&qupv3_id_1`, and `&i2c13` (`400 kHz`). Kept
+  `/delete-property/ interconnects;` on `&ufs_mem_hc` as a safe default.
+- `make ARCH=arm64 LLVM=1 W=1 qcom/sm8250-oppo-cph2207.dtb`: `0` warnings in
+  `sm8250-oppo-cph2207.dts` (`2` pre-existing warnings in `sm8250.dtsi` and
+  `pm8150b.dtsi`).
+- Final clean build: `7.3.9-g760695821fe0 #11 SMP PREEMPT Sun Dec 20 16:36:56 CET 2026`.
+  Matching `/lib/modules/7.3.9-g760695821fe0` (`17M`, incl. `binfmt_misc`,
+  `evdev`, `s6sy761`, `libcomposite`, `u_ether`, `usb_f_ncm`) installed onto
+  `/dev/sda11` (prior module directories retained).
+- Final boot image: `boot-final-760695821.img` (`100663296` B, SHA-256
+  `d100f4891fd2f7d827aed8f9fbfd8458e9dd91d2f85e38b6958579350d2bdcf8`,
+  `hdr_v2`, `os_ver=12.0.0/2024-08`, `oplus,dtsi_no=<0x4ea7 0x515c>`, empty
+  `/__symbols__ {}`, `AVBf` 96 MiB, `reboot=panic_warm`, `600 s` initramfs +
+  Debian `mb014-net-watchdog.service` failsafes).
+
+### Task 1 — `ufs_mem_hc` `icc_set_bw` 13 s hard reset follow-up
+
+- Measured via temporary `ufs_qcom` cmdline parameters (reverted before
+  committing `4449b3234`/`760695821`):
+  - `icc_mode=2`, `icc_cfg_bw=819200` (`cpu-ufs` alone, full mainline
+    `MODE_MAX`, 2.67× stock `dtb12` `307200`): booted cleanly.
+  - `icc_mode=1`, `icc_mem_bw=7643136` (`ufs-ddr` alone, `MODE_MAX`): booted
+    cleanly.
+  - `icc_mode=3` (both paths together at `MODE_MAX` `7643136/819200`), with
+    `cph2207-dvt-icc.dtb` and with the original no-MDSS
+    `i23-ufs/cph2207-ufs.dtb` (byte-identical DTB to `usb-ssh-ufs-repacked.img`):
+    both booted cleanly.
+  - Re-booting the exact earlier `i23-ufs/usb-ssh-ufs-repacked.img`
+    (`7.3.9-g03e7c126e8fe`, which had reset `3/3` times at `15:31–15:37 CET`):
+    booted cleanly in `6 s` with `1d84000.ufshc` bound to all 4 interconnects
+    (`qhs_ufs_mem_cfg=409600`, `xm_ufs_mem=2915200`), `dd` read `64 MiB` at
+    `462.9 MB/s`.
+- A second trial of `usb-ssh-ufs-repacked.img` hit a host/ABL download stall
+  after an unsettled `reboot bootloader` (recovered by draining the remaining
+  `~64.6 MiB` of the cancelled RAM download buffer; ABL replied `OKAY`).
+- Neither `ae00000.display-subsystem` (`qxm_mdp0/1` `avg=1096804 peak=800000`)
+  nor `a94000.i2c` (`i2c13` `qup1` interconnects) triggered a reset.
+- **Status**: earlier `3/3` 13 s resets are **not** currently reproducible and
+  root cause remains unproven (possibly intermittent or boot-state dependent).
+  Keeping `/delete-property/ interconnects;` on `&ufs_mem_hc` in
+  `sm8250-oppo-cph2207.dts` as a conservative safety default until cold-boot
+  root cause is confirmed.
+
+### `#20` — Native AMOLED DSI/DPU (`MSM DRM`) & UI stack
+
+- **EVT vs DVT panel rail root cause**:
+  - `head-evt-noicc` (`vdd-supply = <&vreg_l11c_3p0>`, `pm8150a_l11`, 3.0 V):
+    `amb655xl08_enable()` HS writes returned `tx_err=0`, then the first BTA
+    read `0xea` timed out (`-110`), followed by `0xee`/`0x0a`/`0x51` timeouts
+    (`-110`), `enc35 frame done timeout`, `vblank wait timed out`, `panel dead`,
+    `devcd1` dumped, and `systemd-backlight@backlight:ae94000.dsi.0.service`
+    failed.
+  - `head-dvt-noicc` (`vdd-supply = <&vreg_l13a_3p008>`, `pm8150_l13`,
+    3.008 V): `0xea=1(0x00)`, `0xee=1(0x00)`, **`0x0a=1(0x9c)`** (exact match
+    to stock DTBO 26 `qcom,mdss-dsi-panel-status-value`), **zero**
+    `dsi_cmds2buf_tx` / `enc35` / `vblank` / `panel dead` errors, **zero**
+    `devcoredump`s, `msm` IRQ `918`, `dsi_isr` `218`.
+  - Backlight DCS readback/write verified: `400 -> 800 -> 400`
+    (`actual_brightness` tracked `400 -> 800 -> 400`).
+  - Minor non-fatal probe message retained: `DSI PLL(0) lock failed,
+    status=0x00000000` (+ `clk_core_disable`/`unprepare` WARN at `t=0.51 s`
+    during `dsi_phy_driver_probe` orphan reparenting); PLL subsequently locks
+    (`dsi0_pll_bit_clk = 522287109 Hz`, `pclk0 = 87047852 Hz`,
+    `byte0 = 65285888 Hz`).
+- **UI stack on native MSM DRM (`/dev/dri/card1`, `DSI-1`)**:
+  - `WLR_RENDERER=auto` fails (no GPU device: Mesa `get_param: -6`,
+    `EGL_NOT_INITIALIZED`, Vulkan `ERROR_INCOMPATIBLE_DRIVER`,
+    `Linux dmabuf support unavailable`).
+  - `WLR_RENDERER=pixman` (`WLR_DRM_DEVICES=/dev/dri/card1`,
+    `LIBSEAT_BACKEND=seatd`, `WLR_LIBINPUT_NO_DEVICES=1`): `Output 'DSI-1'
+    added`, `68mm x 152mm`, `1080x2400 @ 90 Hz` & `60 Hz` (`current`,
+    `scale = 2`). `/etc/deck/keel.ini` and `/etc/keel/keel.ini` updated with
+    `[output:DSI-1]`.
+  - `keel` (`80684 KB` RSS), `deck` (`156524 KB` RSS, `ready after 0.55s`),
+    `rudder` (`48644 KB` RSS) ran cleanly; `grim` captured `1080x2400`
+    lockscreen (`28K`). `msm` IRQs rose `918 -> 3411` and `dsi_isr` `218 -> 726`
+    with zero DPU/DSI errors.
+  - Physical panel visual verification still pending before closing `#20`.
+
+### `#23` & `#24` — Modules, hardware keys, `i2c13`, and touch IC identification
+
+- **Modules & systemd (`#23`)**: `binfmt_misc` loaded automatically from
+  `/lib/modules/7.3.9-g760695821fe0`; `systemctl is-system-running` returned
+  **`running`** (`0` failed units). Rootfs usage: `3.1G` / `221G` (`207G` free).
+- **Hardware keys (`#24`)**: `/dev/input/event0` (`pm8941_pwrkey`,
+  `KEY_POWER`) and `/dev/input/event1` (`Volume keys`, `gpio-keys` on
+  `pm8150_gpios` 6 & 7, `ACTIVE_LOW`, `KEY_VOLUMEUP`/`KEY_VOLUMEDOWN`,
+  `power-source = <1>`, `pull-up 30uA`) registered cleanly with `evdev`.
+  Physical button press testing pending.
+- **`i2c13` & touch IC (`#24`)**:
+  - `&gpi_dma1`, `&qupv3_id_1`, and `&i2c13` (`0xa94000`, `400 kHz`,
+    `gpio36`/`gpio37` `func1`) probed cleanly with interconnects active and
+    exposed `/dev/i2c-13` (runs in FIFO mode, `GENI_FW_REV=0x303`).
+  - Note: blind `os.read(fd, 1)` scanning from `0x08` latched `gpio37` (SCL)
+    low (`SE_GENI_IOS=0x05`, `Timeout cancel_m_cmd`); direct `I2C_RDWR` probing
+    after clean boot kept both lines high cleanly.
+  - Direct `I2C_RDWR` probe with `gpio38` (`ts_reset`) verified:
+    - `gpio38=0`: `0x48` returned `ENXIO` (held in reset).
+    - `gpio38=1` (`+50/300/800 ms`, `vreg_l1c_1p8` + `vreg_l13a_3p008` on):
+      **`0x48` = Samsung `S6SY792`** (`DEVICE_ID(0x52) = 0xb0 0x37 0x92 0x01`,
+      `BOOT_STATUS(0x55) = 0x10`, `0x59 = 0x00`; `0x21`/`0x23`/`0x60` = `0xff`).
+    - `0x20` (`synaptics-s3706`) and `0x49` cleanly returned `ENXIO`.
+  - **Remaining `#24` touch blocker**: `S6SY792` stays in bootloader mode
+    (`0x55 = 0x10`) after hardware reset; mainline `s6sy761.c` requires
+    `BS_APPLICATION` (`0x20`) and rejects `0x10` with `-ENODEV`, so no
+    touchscreen DT node was added yet pending `s6sy792` firmware upload /
+    driver bring-up.
+
+### Final verified device state (`7.3.9-g760695821fe0`, `boot-final-760695821.img`)
+
+- Live persistent Debian `trixie` (`cph2207`) on `/dev/sda11` over USB-C NCM
+  key-only SSH (`172.16.42.1`), `mb014-net-watchdog.service` active.
+- `systemctl is-system-running = running` (`0` failed units),
+  `card1-DSI-1` `connected`/`enabled`/`1080x2400`, backlight `400/400`,
+  `event0` (`pm8941_pwrkey`), `event1` (`Volume keys`), `/dev/i2c-13`, zero
+  DRM/DSI/I2C errors, zero `devcoredump`s.
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
