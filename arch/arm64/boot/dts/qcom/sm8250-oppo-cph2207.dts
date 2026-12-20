@@ -296,8 +296,6 @@
 			regulator-name = "pm8150a_l1";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
-			/* Keep powered for I2C13 touch probing until a driver binds. */
-			regulator-always-on;
 		};
 
 		/* DTB 12 regulator-pm8150a-l2 (init 0x111700); DTBO 26 vout. */
@@ -336,9 +334,9 @@
 	/*
 	 * DTBO 26 frag@64: S6SY792 @ 0x48 (IRQ gpio39, active-low reset gpio38,
 	 * vcc_1v8=L1C, vdd_dvt_2v8=L13A on DVT).  Enable vdd (1.8 V) before
-	 * avdd (3.008 V) to match vendor power sequencing.  Keep
-	 * regulator-always-on on vreg_l1c_1p8 until s6sy792 binds cleanly
-	 * with BOOT_STATUS=0x20.
+	 * avdd (3.008 V) to match vendor power sequencing.  Removing TLMM's
+	 * default pull-down on gpio39 via ts_int_default lets S6SY792 boot
+	 * cleanly into application mode (0x20, devid=0x3792, 1080x2400).
 	 */
 	clock-frequency = <400000>;
 	status = "okay";
