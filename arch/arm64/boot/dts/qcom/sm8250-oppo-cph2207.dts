@@ -102,8 +102,9 @@
 		pinctrl-0 = <&bt_en_default &wlan_en_default>;
 		pinctrl-1 = <&bt_en_suspend &wlan_en_suspend>;
 		vddaon-supply = <&vreg_s6a_0p95>;
-		vddpmu-supply = <&vreg_s2f_0p95>;
-		vddrfa0p95-supply = <&vreg_s2f_0p95>;
+		/* CPH2207 has no pm8009 (smpf2); DTB 12 / DTBO 26 use pm8150_s6. */
+		vddpmu-supply = <&vreg_s6a_0p95>;
+		vddrfa0p95-supply = <&vreg_s6a_0p95>;
 		vddrfa1p3-supply = <&vreg_s8c_1p3>;
 		vddrfa1p9-supply = <&vreg_s5a_1p9>;
 		vddpcie1p3-supply = <&vreg_s8c_1p3>;
@@ -393,19 +394,6 @@
 			regulator-name = "pm8150a_l11";
 			regulator-min-microvolt = <3000000>;
 			regulator-max-microvolt = <3000000>;
-		};
-	};
-
-	regulators-2 {
-		compatible = "qcom,pm8009-1-rpmh-regulators";
-		qcom,pmic-id = "f";
-
-		/* DTB 12 regulator-pm8009-s2 (0.512-1.1 V); QCA6390 vddpmu/rfa0p95. */
-		vreg_s2f_0p95: smps2 {
-			regulator-name = "pm8009_s2";
-			regulator-min-microvolt = <900000>;
-			regulator-max-microvolt = <952000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 	};
 };
