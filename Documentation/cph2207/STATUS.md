@@ -739,4 +739,104 @@ qcom/sm8250-oppo-cph2207.dtb` exited `0` with `0` warnings in
 - Pending physical checks: panel visual check (`#20`), finger touch (`#24`),
   and physical button presses (`#24`).
 
+## 2026-12-20 (16:38–16:48 UTC) — `#24` UI session D-Bus/`rudder`/touch axis, `#20` GPU rails, `#23` QCA6390 Wi-Fi
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only,
+`abl`/`ocdt`/`xbl`/`vbmeta`/`dtbo`/`boot`/GPT untouched, backups verified).
+Branch `mb014-bringup`, commits `197c19905`, `3314d262a`, `8ff23829d`
+(clean build `7.3.9-g8ff23829dc69 #15 SMP PREEMPT`, `make ARCH=arm64 LLVM=1 W=1
+qcom/sm8250-oppo-cph2207.dtb` exited `0` with `0` warnings in
+`sm8250-oppo-cph2207.dts`; 2 pre-existing warnings in `sm8250.dtsi` and
+`pm8150b.dtsi`).
+
+### `#24` — UI session D-Bus, `rudder` OSK, and `s6sy792` axis fix
+
+- **Session D-Bus (`/usr/local/sbin/omnipha-ui-start.sh`)**: wrapped `keel` in
+  `/usr/bin/dbus-run-session -- /usr/bin/keel ...` and exported
+  `XDG_SESSION_TYPE=wayland`, `XDG_CURRENT_DESKTOP=Phosh:GNOME`, and
+  `NO_AT_BRIDGE=1`.
+  - Eliminated `rudder-osk-dbus-CRITICAL`, `keel` screensaver proxy warning
+    (`org.gnome.ScreenSaver` owned by `deck`), `dbind-WARNING` (AT-SPI), and
+    `deck`'s session-bus warnings (`phosh-osk-manager-CRITICAL`, `mpris`,
+    `presence`, `monitor`, `launcher-entry`, `app-tracker`, `bt`,
+    `emergency-calls`, `feedback`). Remaining non-critical notes:
+    `org.gnome.SessionManager` not installed, PolKit `No session for pid`, and
+    missing `blobs-d.svg` wallpaper.
+  - `rudder` registers `sm.puri.OSK0` (`/sm/puri/OSK0`); calling
+    `sm.puri.OSK0.SetVisible true` flipped `Visible` `false -> true`.
+  - With `deck --unlocked` and `KEY_ESC` via `/dev/uinput` to close the
+    fullscreen `Show All Apps` drawer, `grim` captured `deck` (top panel +
+    home bar) and `rudder` (QWERTY OSK) rendered together on Adreno 650 GLES2
+    (`47K`, `1080x2400`). Restored default locked boot config afterward
+    (`rudder.log`: zero warnings/errors; `keel`: zero warnings/errors).
+- **`s6sy792` axis warning (`197c19905`)**: `drivers/input/touchscreen/s6sy761.c`
+  only registers `ABS_MT_POSITION_{X,Y}` (never `ABS_X`/`ABS_Y`), so checking
+  `ABS_X`/`ABS_Y` always printed `the axis have not been set`. Fixed to check
+  `ABS_MT_POSITION_X`/`ABS_MT_POSITION_Y`; warning gone on `7.3.9-g3314d262ad29`
+  and `7.3.9-g8ff23829dc69`.
+- **udev / compositor binding**: `/dev/input/event2` reports `ID_INPUT=1`,
+  `ID_INPUT_TOUCHSCREEN=1`, `ID_PATH=platform-a94000.i2c` (`s6sy792`,
+  `1080x2400`). Verified `keel` holds open `/dev/input/event0`,
+  `/dev/input/event1`, and `/dev/input/event2` (`libinput` CLI package not
+  installed).
+
+### `#20` / `#24` — Adreno 650 dummy regulator check & clean-boot stability
+
+- `drivers/gpu/drm/msm/msm_gpu.c:959-967` calls non-optional
+  `devm_regulator_get()` for `"vdd"` and `"vddcx"` (used by older A3xx–A5xx
+  targets). Zero `sm8250*.dts*` boards declare `vdd-supply`/`vddcx-supply` on
+  `&gpu`; on SM8250 (`A650`), GMU manages CX/GX rails through RPMh
+  (`GPU_CX_GDSC`/`GPU_GX_GDSC`). Left untouched.
+- Zero `hangcheck` events, zero GPU faults, zero `devcoredump`s, and empty
+  `/sys/fs/pstore` across two clean boots (`7.3.9-g3314d262ad29` `last-fence:
+  1031`, `7.3.9-g8ff23829dc69` `last-fence: 1623 == retired-fence: 1623`,
+  `rbbm-status: 0x00000000`).
+
+### `#23` — QCA6390 Wi-Fi (`ath11k_pci`, PCIe0)
+
+- **DT (`3314d262a`, `8ff23829d`)**:
+  - Enabled `&pcie0`, `&pcie0_phy` (`vreg_l5a_0p88`, `vreg_l9a_1p2`),
+    `&pcieport0` `wifi@0` (`pci17cb,1101`), `qca6390_pmu` (`wlan-enable-gpios`
+    GPIO 20, `bt-enable-gpios` GPIO 21, `bt_en_*`/`wlan_en_*` pinctrl, none
+    TZ-protected), and stock DTB 12 SMPS rails (`vreg_s5a_1p9`,
+    `vreg_s6a_0p95`, `vreg_s8c_1p3`).
+  - First boot (`7.3.9-g3314d262ad29`) hit `smps2: could not find RPMh address
+    for resource smpf2` because `CPH2207` has no `pm8009` (`/sys/bus/spmi`
+    only exposes `0-00..0-05`), matching stock DTB 12, DTBO 26 `frag@65`, and
+    upstream `sm8250-lenovo-q706f.dts`. Commit `8ff23829d` dropped
+    `regulators-2` and pointed `vddpmu`/`vddrfa0p95` to `vreg_s6a_0p95`.
+- **Firmware on `/dev/sda11` only (never committed to git)**:
+  - Host `linux-firmware` `ath11k/QCA6390/hw2.0/`:
+    `amss.bin` (`8ab2a064…72ff`), `board-2.bin` (`4aa9f0fe…c091`),
+    `m3.bin` (`1921d25e…3fad6`).
+  - Also copied host `regulatory.db{,.p7s}` to `/lib/firmware/` (loaded on next
+    boot).
+- **Measured on `7.3.9-g8ff23829dc69`**:
+  - `qca6390 hw2.0` enumerated at PCI `0000:01:00.0`, MHI reached `MISSION
+    MODE`, `chip_id 0x0 chip_family 0xb board_id 0xff`, `fw_version 0x10121492`,
+    renamed `wlan0` -> `wlp1s0`, `rfkill0` `soft=0 hard=0`.
+  - Direct `nl80211` scan (`ip link set wlp1s0 up`; `nmcli` reports
+    `unavailable` because `wpasupplicant` is not installed, and `iw` is not
+    installed): **66 BSSs** discovered (**44** × `2.4 GHz`, **22** × `5 GHz`;
+    strongest `2462 MHz` `-63.0 dBm`, `5520 MHz` `-71.0 dBm`; SSIDs/BSSIDs
+    omitted).
+
+### Final verified device state (`7.3.9-g8ff23829dc69`, `boot-wifi-s6a-8ff23829d.img`)
+
+- Boot image SHA-256:
+  `5a7d87f7e02b1b8a01d964891b734be732ae30950d55e5fda6397663b37463c1`
+  (`/home/gregor/mb014-work/debian-head-boot/wifi-s6a-8ff23829d/`, rollback
+  `debian-persistent-boot/` untouched).
+- Live persistent Debian `trixie` (`cph2207`) on `/dev/sda11` over USB-C NCM
+  key-only SSH (`172.16.42.1`), `systemctl is-system-running = running`,
+  `mb014-net-watchdog.service` (`0/SUCCESS`), `omnipha-ui.service` (`active
+  (running)`, session D-Bus, Adreno 650 GLES2 + `dmabuf`, zero
+  `rudder`/`keel` errors), `card1-DSI-1` `connected`/`enabled`, backlight
+  `400/400`, `event0`/`event1`/`event2` (`s6sy792`, zero axis warning),
+  `wlp1s0` (`ath11k_pci`, `66` BSS scan), zero DRM/DSI/I2C/GPU errors, zero
+  `devcoredump`s, empty `/sys/fs/pstore`.
+- Pending physical checks: panel visual check (`#20`), finger touch (`#24`),
+  and physical button presses (`#24`).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
