@@ -1563,4 +1563,96 @@ current-sense shunt.
 - `#20`: `issuecomment-7892803928` (10-min 90 Hz DSI stability, post-root
   `a650_sqe.fw`/`a650_gmu.bin` load, zero GPU faults).
 
+## 2026-12-20 (19:38–19:44 UTC) — `#25` `mp2650_telemetry`, `deck` `%` + `PENDING_CHARGE` eval, `/tmp` log fix, & BT/audio inventory
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted,
+backups verified), persistent Debian `trixie` (`cph2207`) on `/dev/sda11`
+(`fastboot boot` only, `timeout 60`, `reboot bootloader` between boots; no
+boot-critical flashes).
+Kernel: `7.3.9-g626df16b475b #20 SMP PREEMPT` (branch `mb014-bringup`, commits
+`9b9a3f620` and `626df16b4`, `boot-mp2650-626df16b4.img`, SHA-256
+`f84847a25fa99469c56e6bbead018f546475d6a63271f6adca4e002879f7ee2b`).
+No SSIDs, BSSIDs, MACs, or credentials are recorded or committed.
+Touch (`#24`) remains closed; Wi-Fi NM profile untouched.
+
+### Watch log & `/tmp/*.log` root cause / fix
+
+- `/root/i25-chg-watch.log`: watcher `PID 27092` was alive at `up 47 min`
+  (`138` lines); no wall-charger swap occurred (`online=1`, `usb_type=SDP`
+  throughout). Continuing `~62–103 s` CV top-off pulses peaked at `8854000` uV
+  (`19:30:08Z`) / `149000` uA (`19:27:49Z`). Replaced after reboot with
+  3-device watcher `PID 807` (`4 h` / `2 MiB` cap, also logging `mp2650`
+  `status_reg`, `vin_uv`, `iin_ua`, `vbat_uv`, `ichg_ua`).
+- **Root cause of `(deleted)` `/tmp/deck.log` & `/tmp/rudder.log`**:
+  `systemd-tmpfiles-clean.timer` fired at `19:05:32 UTC` (15 min post-boot);
+  `/usr/lib/tmpfiles.d/tmp.conf` (`q /tmp 1777 root root 10d`) deleted both
+  files because they had pre-NTP `1970-01-01` timestamps (`> 10d` old after
+  clock stepped to `2026-12-20`).
+- **Fix**: installed `/etc/tmpfiles.d/omnipha-ui.conf` (`x /tmp/deck.log`,
+  `x /tmp/rudder.log`, verified with `systemd-tmpfiles --clean --dry-run` and
+  across reboot).
+
+### `deck` battery UI (`show-battery-percentage` + `PENDING_CHARGE` eval)
+
+- Installed `/usr/share/glib-2.0/schemas/99_cph2207-battery.gschema.override`
+  (`org.gnome.desktop.interface show-battery-percentage=true`), compiled with
+  `glib-compile-schemas /usr/share/glib-2.0/schemas/`. Persisted across
+  `omnipha-ui.service` restart and across reboot; visually verified `100%` +
+  battery-charged icon in `/root/shot-i25-pct.png` (`24K`) and
+  `/root/shot-i25-mp2650.png` (`24K`, kept off git).
+- Evaluated minimal `deck` patch on local branch `fix/battery-pending-charge`
+  (commit `c2064af`, branched off untouched `main` `0598b9f`; **not** pushed
+  to `omnipha/deck` `main`):
+  - `src/battery-manager.c`: treat `UP_DEVICE_STATE_PENDING_CHARGE` alongside
+    `UP_DEVICE_STATE_CHARGING` (`2` insertions, `1` deletion) so paused/plugged
+    states below `100%` keep the `-charging-symbolic` indicator (and `100%`
+    resolves to `battery-level-100-charged-symbolic`).
+  - Non-destructive compile check against `/root/src/deck/_build` compile
+    flags into `/tmp/battery-manager-pending-test.o`: `COMPILE_RC=0` (`51K`,
+    zero warnings). Full `xvfb-run meson test` was not run (`meson`/`ninja`
+    absent on host; live `/root/src/deck/_build` left untouched).
+
+### Strictly read-only `mp2650_telemetry` driver (`9b9a3f620` + `626df16b4`)
+
+- **Clear-on-read audit**: vendor `oplus_hal_mp2650.{h,c}` and MPS MP2650
+  datasheet confirm `REG13h` (status), `REG15h` (rev), and `REG16h..0x29h`
+  (10-bit ADCs) are read-only with no destructive side effects. **`REG14h`
+  (`FAULT`) is latched/clear-on-read** (read-twice protocol clears latched
+  bits on first read), so the driver **intentionally never reads `REG14h`**
+  and contains **zero** I2C register writes.
+- Added `drivers/power/supply/mp2650_telemetry.c`
+  (`CONFIG_CHARGER_MP2650_TELEMETRY=m`, `checkpatch.pl`: `0` errors; `1`
+  expected missing-binding warning for `mps,mp2650`), single-line `.config`
+  delta (`+CONFIG_CHARGER_MP2650_TELEMETRY=m`), and `charger@5c`
+  (`compatible = "mps,mp2650"`) under `&i2c5` in `sm8250-oppo-cph2207.dts`
+  (`make W=1`: `0` board-DTS warnings).
+- **Boot-verified on `7.3.9-g626df16b475b`** (`reboot bootloader` `dev -> 007`
+  in `7 s`, `fastboot boot` `2.400 s / 0.093 s`, NCM `7 s`, SSH `3 s`):
+  - `dmesg`: `mp2650-telemetry 5-005c: read-only telemetry ready (status=0x3b
+    rev=0x1d; REG14h fault skipped)` (captured active pulse at probe, settled
+    to `0x0f` shortly after).
+  - `/sys/class/power_supply/mp2650-charger` (`USB`, read-only): `online=1`,
+    `status=Full`, `voltage_now=4900000` uV, `current_now=456250` uA,
+    `constant_charge_voltage=8537500` uV, `constant_charge_current=0` uA,
+    `power_now=1625000` uW.
+  - `/sys/bus/i2c/devices/5-005c/` (all `-r--r--r--`): `vbat_uv=8537500`,
+    `vsys_uv=8575000`, `ichg_ua=0`, `vin_uv=4950000`, `iin_ua=475000`,
+    `psys_uw=1875000`, `idsg_ua=25000`, `status_reg=0x0f`, `rev_reg=0x1d`.
+  - Coexistence verified: `bq28z610-0` (`8555000` uV, `16000` uA, `100%`,
+    `Charging`, `charge_full=1355000` uAh / `60.9%` SOH after dynamic IT
+    update), `pm8150b-charger` (`online=1`, `usb_type=SDP`, `5031472` uV,
+    `0` uA, `0x1042=0x00`), `upower -d` (`DisplayDevice` `100%` `charging`,
+    both `line_power_*` `online: yes`), `is-system-running=running`,
+    `mb014-net-watchdog.service` `Result=success` (`0`), `/sys/fs/pstore`
+    empty, `wlp1s0` default route (`metric 400`), `usb0` `metric 1000` +
+    `a600000.usb` `configured`, `omnipha-ui.service` `active`, `/tmp/deck.log`
+    and `/tmp/rudder.log` present (not deleted).
+
+### Read-only Bluetooth & Audio inventory (zero writes/binds)
+
+| Subsystem | Present (HW / DTS / config) | Missing / needed |
+|---|---|---|
+| **Bluetooth (QCA6390)** | `qca6390_pmu` has `bt-enable-gpios = <&tlmm 21>` + `vreg_pmu_btcmx_0p85` (LDO4); `sm8250.dtsi` has `uart6: serial@998000` (`qup_uart6_default`, gpio16–19, matches `dtb12` `qupv3_se6_4uart_pins`); `CONFIG_BT_QCA=m`, `CONFIG_BT_HCIUART=m`, `CONFIG_BT_HCIUART_SERDEV=y`, `CONFIG_BT_HCIUART_H4=y`, `CONFIG_BT_HCIUART_QCA=y` | `uart6` + `bluetooth` serdev node disabled/absent in `sm8250-oppo-cph2207.dts`; `/dev/ttyHS*` & `/sys/bus/serial/devices/` empty; `rfkill` shows only `phy0` (WLAN); `/lib/firmware/qca/` missing on `/dev/sda11` (and absent from `super-ro/vendor-fw/`) |
+| **Audio (ADSP / Bolero / WCD938x / amps)** | `adsp_mem` (`0x91b00000`) in board DTS; `smp2p-adsp` + `adsp-rpc-remote-heap` live; `qupv3_id_2` enabled (shares bus with `i2c15`); `dtb12` `i2c@884000` (`&i2c15`) lists `fsa4480@42`, `tfa98xx@35`/`@34` (`vdd=pm8150_s4` `1.8 V`, already `vreg_s4a_1p8`), `ak4376@10` (`pdn=gpio140`); `dtbo26` lists `bolero-cdc`, `swr0/1/2` (`3250000`/`3210000`/`3230000`), `wcd938x-codec` + RX/TX slaves (`wsa881x` entries also appear in MTP-derived `dtbo26`); configs enabled: `QDSP6=y`, `SM8250=m`, `WCD938X{,_SDW}=m`, `TFA987X=m`, `Q6V5_PAS=m`, `SOUNDWIRE_QCOM=m`, `FSA4480=y`, `LPASS_LPI=m`, `PD_MAPPER=y` | `/dev/snd` has only `timer` (no soundcards); `3370000.codec` deferred (`va_macro: unable to get macro clock`); `adsp` (`remoteproc@17300000`), `i2c15` (`fsa4480`/`tfa98xx`/`ak4376`), `bolero`/SoundWire/`wcd938x`/`sound` nodes absent in `sm8250-oppo-cph2207.dts`; `adsp.mbn` missing from `/lib/firmware/qcom/sm8250/oppo/cph2207/` (and `super-ro/vendor-fw/`); `CONFIG_SND_SOC_AK4375` unset (`ak4376` DAC) |
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`, `#25`.
