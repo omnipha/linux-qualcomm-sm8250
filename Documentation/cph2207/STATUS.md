@@ -839,4 +839,165 @@ qcom/sm8250-oppo-cph2207.dtb` exited `0` with `0` warnings in
 - Pending physical checks: panel visual check (`#20`), finger touch (`#24`),
   and physical button presses (`#24`).
 
+## 2026-12-20 (17:06–17:15 UTC) — `#23` NetworkManager Wi-Fi readiness & `#24` touch usability/audit
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted),
+persistent Debian `trixie` (`cph2207`) on `/dev/sda11` (`fastboot boot` only;
+`abl`/`ocdt`/`xbl`/`vbmeta`/`dtbo`/`boot`/GPT untouched, backups verified).
+Kernel: `7.3.9-g8ff23829dc69 #15 SMP PREEMPT Sun Dec 20 17:43:39 CET 2026`
+(branch `mb014-bringup`, base commit `e0e831618`, kernel commit `8ff23829d`,
+boot image `boot-wifi-s6a-8ff23829d.img` SHA-256
+`5a7d87f7e02b1b8a01d964891b734be732ae30950d55e5fda6397663b37463c1`).
+No SSIDs, BSSIDs, or credentials are recorded below or saved on-device.
+
+### `#23` — `wpa_supplicant` + NetworkManager Wi-Fi stack & open-AP test
+
+- **Packages installed** (over NCM NAT route; `network-manager 1.52.1-1` was
+  already installed): `wpasupplicant` (`2:2.10-24+deb13u2`), `iw`
+  (`6.9-1+b1`), `iperf3` (`3.18-2+deb13u2`), `rfkill` (`2.41.5-0+deb13u1`),
+  and `libinput-tools` (`1.28.1-1+deb13u1`). Rootfs usage: `3.2G` / `221G`
+  (`207G` free).
+- **NetworkManager wiring**: `nmcli device set wlp1s0 managed yes` brought
+  `wlp1s0` under NM (`disconnected`; `p2p-dev-wlp1s0` present; `usb0` stays
+  `unmanaged` via `/etc/NetworkManager/conf.d/10-mb014-unmanaged.conf`). Both
+  `NetworkManager` and `wpa_supplicant` services are `active`. `rfkill0`
+  reports `Soft blocked: no`, `Hard blocked: no`; `iw reg get` reports global
+  `00`, `phy#0` (self-managed) `US: DFS-FCC`.
+- **Profile template (on-device only, no credentials)**:
+  `/etc/NetworkManager/wifi-wpa2-psk.nmconnection.template` (`0600`,
+  `autoconnect=false`, `route-metric=600`, placeholder `ssid`/`psk`).
+- **NM scan (`wlp1s0`)**: **68 BSSs** (**44** × `2.4 GHz`, **24** × `5 GHz`,
+  **0** × `6 GHz`; max NM signal `64` on `2.4 GHz`, `45` on `5 GHz`; security
+  counts: `52` WPA2, `7` WPA2/WPA3, `7` open [`6` public/guest-keyword + `1`
+  hidden], `1` WPA1/WPA2, `1` WPA1/WPA2 802.1X; SSIDs/BSSIDs omitted).
+- **Open public ISP hotspot association/DHCP test** (temporary NM profile with
+  `autoconnect=no`, `route-metric=600`, deleted immediately afterward; `usb0`
+  remained default route throughout):
+  - Candidate 0 (`2462 MHz`, `-69 dBm`, `HE-MCS 4 HE-NSS 2`, RX `103.2 Mbit/s`,
+    TX `6.0 Mbit/s`): association + DHCP **`5.51 s`** (`rc=0`, IPv4 + GW
+    obtained); GW ping `10/10` (`0%` loss,
+    `min/avg/max/mdev = 19.944/40.577/67.137/13.248 ms`); `1.1.1.1` ping
+    `0/5` (`100%` loss); HTTP probe `302` (`0.189 s`, captive-portal walled
+    garden).
+  - Candidate 1 (`2462 MHz`, `-69 dBm`, `HE-MCS 6 HE-NSS 2`, RX `154.8 Mbit/s`,
+    TX `6.0 Mbit/s`): association + DHCP **`6.21 s`** (`rc=0`, IPv4 + GW
+    obtained); GW ping `9/10` (`10%` loss,
+    `21.732/336.212/1062.909/387.592 ms`); `1.1.1.1` ping `0/5` (`100%` loss);
+    HTTP probe `302` (`0.171 s`, captive portal).
+  - Authenticated internet L3 throughput over Wi-Fi remains unmeasured
+    because visible open hotspots are captive-portal walled gardens and WPA2/3
+    passwords were not guessed.
+- **NCM baseline comparison (`usb0`, `172.16.42.1` <-> `172.16.42.2`)**:
+  - Ping to host `172.16.42.2`: `10/10` (`0%` loss,
+    `2.390/2.577/2.816/0.140 ms`).
+  - Ping to `1.1.1.1` (host Wi-Fi NAT): `10/10` (`0%` loss,
+    `18.189/46.670/107.462/32.656 ms`).
+  - Raw TCP (5 s Python socket, direct host<->device; `iperf3` absent on
+    host): host->device **`338.41 Mbps`** (device RX `336.66 Mbps`),
+    device->host **`365.46 Mbps`** (device TX `368.62 Mbps`).
+  - HTTP `10 MB` download (via host Wi-Fi NAT): `HTTP 200`, `4.601 s`,
+    `2,173,231 B/s` (`17.39 Mbps`).
+
+### `#24` — Touch usability measurements, `s6sy792` register/driver audit & GPU check
+
+- **Physical `/dev/input/event2` (`s6sy792`) vs virtual `uinput`**:
+  `uinput` creates a separate virtual device (`/dev/input/event3`), not events
+  on `/dev/input/event2`; without physical finger contact on the glass, real
+  `s6sy792` event Hz and touch-down latency were **not** measured in this
+  automated run.
+- **`libinput` & `keel` config check**:
+  - `libinput list-devices` (`/dev/input/event2`): `Capabilities: touch`,
+    `Calibration: identity matrix`, `Accel profiles: n/a` (no pointer accel on
+    touchscreens), `libinput quirks list /dev/input/event2`: empty (no pressure
+    threshold quirk). `evtest` shows `ABS_MT_SLOT 0..9`, `ABS_MT_POSITION_X
+    0..1079`, `ABS_MT_POSITION_Y 0..2399`, `ABS_MT_TOUCH_MAJOR/MINOR 0..255`,
+    `ABS_MT_PRESSURE 0..255`, `INPUT_PROP_DIRECT` (plus mirrored `ABS_X`/`ABS_Y`/
+    `ABS_PRESSURE`/`BTN_TOUCH`).
+  - `keel/src/pointer.c` applies libinput accel/scroll/tap settings only to
+    pointers/touchpads, not `WLR_INPUT_DEVICE_TOUCH` (`keel/src/touch.c` sets
+    no accel or pressure threshold).
+  - `/etc/deck/keel.ini` sets `DSI-1` `mode = 1080x2400` (without `@90`), so
+    the panel runs at **`60 Hz`** (`disp_cc_mdss_pclk0_clk = 58031775 Hz`;
+    `90 Hz` at `87047662 Hz` unused).
+- **Physical `s6sy792` interrupt/I2C & register audit (read-only)**:
+  - `gpio39`: `in high func0 2mA no pull`; IRQ `169` (`s6sy761_irq`,
+    `msmgpio 39 Level`, `level`, matching stock DTBO 26 `0x2008` =
+    `IRQF_ONESHOT | IRQF_TRIGGER_LOW`). `3 s` idle check produced `0` new IRQs.
+  - Cumulative counts from the owner's prior touch session: `s6sy761_irq` =
+    `1830`, `a94000.i2c` = `5527` (`3.02` I2C IRQs/touch IRQ — consistent with
+    ~1 event per IRQ, no interrupt storm). At `400 kHz` I2C
+    (`gcc_qupv3_wrap1_s5_clk = 19.2 MHz`), a 16-byte `0x60` read takes
+    `~0.43 ms` (`~2.3 kHz` bus ceiling).
+  - Read-only `I2C_RDWR` register dump cross-checked against vendor reference
+    `sec_drivers_s6sy792.{c,h}`: `0x21=0x80`, `0x22="SE7\x92"`,
+    `0x23=04 38 09 60 04 38 09 60 10 24 00` (`1080x2400`, `tx=16`, `rx=36`),
+    `0x30=61 00` (touch + palm), `0x32=01` (non-charger), `0x33=10` (normal),
+    `0x3f=00 00 00 14`, `0x40=00 ff`, `0x45=00 ff`, `0x52=ac 37 92`,
+    `0x55=0x20` (app mode), `0x89=00` (IRQ enabled), `0x90=ff`, `0x91=ff`,
+    `0x93=32 ff ff ff`, `0xa3=28 22 01 00`, `0xa4=bd 55 01 05`,
+    `0xa5=bd 55 01 21`, `0xaf=00 02 01 00 ff` (TOUCH mode), `0xbc=ff`,
+    `0xe4=00` (APP_NORMAL).
+  - `s6sy761.c` `s6sy792_chip` matches `struct sec_event_coordinate` on bytes
+    `0..8` (`event[0]` eid/tid/tchsta, LE16 `x`/`y`, `major`, `z & 0x3f`,
+    `left_event = event[8] & 0x3f`). No kernel driver change was committed
+    without reproducing `<30 Hz` on physical `event2`.
+  - Noted latent items to check after physical `event2` trace: (1) on
+    overflow (`n_events > 31`), `s6sy761_irq_handler()` returns without
+    sending `0x62` (`CLEAR_EVENT_STACK`), risking a stuck level-low IRQ;
+    (2) `s6sy761_report_coordinates()` calls `input_sync()` per event and
+    omits `input_mt_sync_frame()`; (3) stock DTBO 26 sets
+    `touchpanel,panel-coords = <5400 12000>` (`5×`), whereas `0x23` reports
+    `1080x2400` directly.
+- **Virtual `uinput` -> `libinput record` benchmark (`/dev/input/event3`, `1080x2400`)**:
+  - Target `60 Hz`: `62` frames, `1.001 s`, **`59.97 Hz`**, down->first motion
+    `17.949 ms`, delta min/avg/max `15.490 / 16.674 / 17.949 ms`.
+  - Target `120 Hz`: `122` frames, `1.000 s`, **`119.97 Hz`**, down->first
+    motion `8.502 ms`, delta min/avg/max `7.905 / 8.335 / 8.844 ms`.
+  - Target `240 Hz`: `122` frames, `0.500 s`, **`239.91 Hz`**, down->first
+    motion `4.372 ms`, delta min/avg/max `3.947 / 4.168 / 4.391 ms`.
+  - (Healthy touchscreen reference: ~60–120 Hz, `8.3–16.7 ms` period; userspace
+    `evdev -> libinput` shows zero throttling up to 240 Hz.)
+- **Compositor / GPU lockscreen vertical drag (`120 Hz` target input)**:
+  - Active-only window (`2.189 s`): `FENCE_DELTA = 89` (**`40.65` GPU
+    frames/s** on `60 Hz` panel), `DSI_ISR = 39.74 Hz`, `MSM = 159.88 Hz`,
+    `GPU_IRQ = 40.65 Hz`.
+  - Full `2.501 s` run (incl. `0.5 s` release tail): `FENCE_DELTA = 92`
+    (`36.8/s`), `keel` CPU **`7.2%`**, `deck` CPU **`5.6%`**, GPU
+    `305 MHz` (`simple_ondemand`, max `587 MHz`), `rbbm-status: 0x00000000`,
+    `last-fence == retired-fence`, zero faults during drag.
+  - One earlier Adreno 650 hangcheck recovery occurred during boot 1 at
+    `t=151.309 s` (`16:48:05`, after `omnipha-ui.service` restart): `gpu fault
+    ring 0 fence 65a status 00800005`, `offending task: keel:gdrv0`,
+    `[render/gles2/pass.c:315] GPU reset (guilty)`, `Re-creating renderer`.
+
+### `#18` guard & clean reboot persistence check
+
+- **Important clarification on Debian `#18` guard**: `mb014-net-watchdog.service`
+  is a **boot-time connectivity watchdog**, not an idle timeout. It arms at
+  boot (`2.836 s` post-reboot; `2.376 s` prior boot) to return to bootloader
+  via `/usr/local/bin/reboot-mode bootloader` if USB gadget / `172.16.42.1/24`
+  / SSH port 22 stay down for `600 s`, and **disarms after `5 s` once healthy**
+  (exited `0/SUCCESS`). Prior boot stayed up **`26 min`** idle without
+  rebooting. Initramfs (`init-persistent-debian.sh`) keeps the `600 s`
+  fastboot-return timer plus `/dev/watchdog` (`-t 5 -T 30`) for the initramfs
+  stage.
+- **Clean reboot cycle verified**: `/usr/local/bin/reboot-mode bootloader` ->
+  Fastboot (`18d1:d00d`) -> `fastboot reboot bootloader` (re-enumerated `6 s`)
+  -> `fastboot boot boot-wifi-s6a-8ff23829d.img` (`OKAY 2.942 s`) -> NCM
+  `18d1:d001` at `5 s`.
+- **Post-reboot state**: `systemctl is-system-running = running` (`0` failed
+  units), `mb014-net-watchdog.service` disarmed at `5 s` (`0/SUCCESS`),
+  `NetworkManager`/`wpa_supplicant`/`omnipha-ui.service`/`seatd`/`ssh` all
+  `active`, `wlp1s0` managed (`disconnected`, `nmcli connection show` = `lo`
+  only), `/etc/NetworkManager/wifi-wpa2-psk.nmconnection.template` (`0600`)
+  and `libinput`/`iw`/`iperf3`/`wpa_supplicant`/`rfkill` persisted, `s6sy792`
+  ready (`devid=0x3792 panel=1080x2400 slots=10 fw=0x80`, zero axis warning),
+  `ath11k_pci` `MISSION MODE`, GPU `rbbm-status: 0x00000000` (`last-fence:
+  279 == retired-fence: 279`, zero GPU faults), empty `/sys/fs/pstore`.
+- **Pending owner checks**: (1) physical finger `libinput record` capture on
+  `/dev/input/event2` (to measure real `s6sy792` Hz, touch-down latency, and
+  coordinate range `1080x2400` vs `5400x12000`); (2) optional authenticated
+  Wi-Fi AP/hotspot throughput test (runtime credentials only, never
+  committed); (3) physical button presses (`#24`).
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`.
