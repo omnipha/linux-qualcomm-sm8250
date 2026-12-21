@@ -7,10 +7,9 @@ This is a kernel source tree, not a bootable image and not an installer.
 ## Source
 
 - Upstream: [postmarketOS SM8250 kernel](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)
-- Base tag: `sm8250-7.2.0_git20261010`
-- Base commit: `3c5440e9dd3c3e3b5735ad8f1b22bdfd02c707d9`
-- Linux version: 7.2.0
-- Branch `omnipha`: base plus the measured OnePlus 8 Pro source changes
+- Historical base tag: `sm8250-7.2.0_git20261010`
+- Current `main`: Linux 7.3.9 (`95e147218ca1` plus the staged-image record). The 67 commits from `linux-7.2` are ported ([#16](https://github.com/omnipha/linux-qualcomm-sm8250/issues/16), closed).
+- A boot image for that tree is staged and has not been flashed or booted ([#17](https://github.com/omnipha/linux-qualcomm-sm8250/issues/17)). The measured phone still runs `7.2.0-ga01a3d67b46e`.
 
 The GitLab URL currently redirects to `gitlab.nura.eco`.
 
@@ -20,8 +19,8 @@ The table lists every device tree in this tree, using the real `model` property 
 
 | Device | Codename | Status |
 |---|---|---|
-| OnePlus 8 Pro (`instantnoodlep`) | `instantnoodlep` | Boots with a custom setup; partial measured support |
-| OPPO Find X3 Neo (`CPH2207`) | `OP4F0BL1` (`hima`) | Measured on Linux 7.3.9: boot, Debian rootfs, display, touch, Wi-Fi, UI; [status](Documentation/cph2207/STATUS.md) |
+| OnePlus 8 Pro (`instantnoodlep`) | `instantnoodlep` | Measured on Linux 7.2.0; [status](Documentation/instantnoodlep/STATUS.md), [open work](https://github.com/omnipha/linux-qualcomm-sm8250/issues?q=is%3Aissue+is%3Aopen) |
+| OPPO Find X3 Neo (`CPH2207`) | `OP4F0BL1` (`hima`) | Measured on Linux 7.3.9: boot, Debian rootfs, display, touch, Wi-Fi, UI; [status](Documentation/cph2207/STATUS.md). [#7](https://github.com/omnipha/linux-qualcomm-sm8250/issues/7) to [#10](https://github.com/omnipha/linux-qualcomm-sm8250/issues/10), [#18](https://github.com/omnipha/linux-qualcomm-sm8250/issues/18) to [#20](https://github.com/omnipha/linux-qualcomm-sm8250/issues/20), [#25](https://github.com/omnipha/linux-qualcomm-sm8250/issues/25) |
 | OnePlus 8T (`kebab`) | `kebab` | Device tree present; not tested by Omnipha |
 | Lenovo Xiaoxin Pad Pro 12.6 (`q706f`) | `q706f` | Device tree present; not tested by Omnipha |
 | Samsung Galaxy S20 (`x1q`) | `x1q` | Device tree present; not tested by Omnipha |
@@ -35,6 +34,20 @@ The table lists every device tree in this tree, using the real `model` property 
 | Qualcomm SM8250 MTP (`sm8250-mtp`) | `sm8250-mtp` | Device tree present; not tested by Omnipha |
 
 Measurements apply only to the single device they were recorded on. See the measured device statuses ([OnePlus 8 Pro](Documentation/instantnoodlep/STATUS.md), [OPPO Find X3 Neo](Documentation/cph2207/STATUS.md)) and the repository rules in [AGENTS.md](AGENTS.md).
+
+## Current work
+
+Checked against GitHub on 2026-12-17. Closed means the source work is done, not that every later kernel was booted.
+
+| Issue | State | What remains |
+|---|---|---|
+| [#6](https://github.com/omnipha/linux-qualcomm-sm8250/issues/6) SSC sensors | Delivered, still open | All five sensors measured live on `7.2.0-ga9a912406fd2`. Close after review. |
+| [#11](https://github.com/omnipha/linux-qualcomm-sm8250/issues/11) GNSS | Open | Indoor NMEA works. Outdoor fix and suspend/resume do not. |
+| [#12](https://github.com/omnipha/linux-qualcomm-sm8250/issues/12) mobile data across suspend | Blocked | Userspace delivered. The `s2idle` test needs owner authorization. |
+| [#13](https://github.com/omnipha/linux-qualcomm-sm8250/issues/13) Wake-on-WLAN | Blocked | Image staged. Flash, reboot and wake test need owner authorization. |
+| [#14](https://github.com/omnipha/linux-qualcomm-sm8250/issues/14) PM8150B charging | Delivered on 7.2, still open | Safety code is in `main` and was flashed on 2026-11-30. Close after review. |
+| [#15](https://github.com/omnipha/linux-qualcomm-sm8250/issues/15) modem death | Running, still open | Diagnostic kernel `7.2.0-ga01a3d67b46e` is running. The soak and recovery tests have not run. |
+| [#17](https://github.com/omnipha/linux-qualcomm-sm8250/issues/17) 7.3.9 boot image | Staged, still open | Image and hashes are ready. It is not flashed and not booted. |
 
 ## Measured on one OnePlus 8 Pro
 
