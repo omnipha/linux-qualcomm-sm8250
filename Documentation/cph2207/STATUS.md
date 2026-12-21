@@ -23,6 +23,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 | ✅ | USB | NCM gadget `18d1:d001`, SSH key-only on `172.16.42.1`, rescue-only `metric 1000` route (`172.16.42.2`); `soft_connect` disconnect/reconnect & DHCP renewal passed (`2026-12-20`) | Physical cable replug |
 | ✅ | Fastboot return | 600 s watchdog returns a dead-link boot to fastboot (`#18`); 26 min idle without false trigger (`2026-12-20`) | |
 | ✅ | Wi-Fi | QCA6390 `ath11k`; scan `66–71` BSS; WPA2 profile connected, reboot-persistent, `metric 400` default route (`2026-12-20`) | Roaming/soak |
+| ⚪ | Bluetooth | `uart6` (`serial@998000`) + `qcom,qca6390-bt` serdev DTS landed (`#26`, build-only; device bring-up pending host step) | Firmware staging, `bluez`, `fastboot boot`, `hci0`/rfkill verification (pending external host) |
 | ✅ | GPU | Adreno 650 GLES2 + dmabuf rendering in `keel`; post-root `a650_sqe.fw`/`a650_gmu.bin` loaded, zero faults/hangchecks (`2026-12-20`) | Vulkan |
 
 ## 🖥️ Display and input
@@ -48,4 +49,4 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 ## ⚪ Not measured
 
-Bluetooth, modem, GNSS, NFC, sensors, audio, cameras.
+Modem, GNSS, NFC, sensors, audio, cameras.
