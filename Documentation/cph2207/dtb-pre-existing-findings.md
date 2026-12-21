@@ -36,7 +36,7 @@ dt-validate -m -u Documentation/devicetree/bindings \
 
 | # | Node path | Level / Type | Producing schema | Message (summary; full text below) | Class | Evidence |
 |---|---|---|---|---|---|---|
-| 1 | `/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@48` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['samsung,s6sy792']` | `binding-gap` | `Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml:17` accepts only `const: samsung,s6sy761`; `git grep -n s6sy792 Documentation/devicetree/bindings/` has 0 matches. Repo driver `drivers/input/touchscreen/s6sy761.c:882` adds `samsung,s6sy792` without a binding update. DTS node at `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts:481`. |
+| 1 | `/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@48` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['samsung,s6sy792']` | `binding-gap (resolved)` | `Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml:17` accepts only `const: samsung,s6sy761`; `git grep -n s6sy792 Documentation/devicetree/bindings/` has 0 matches. Repo driver `drivers/input/touchscreen/s6sy761.c:882` adds `samsung,s6sy792` without a binding update. DTS node at `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts:481`. Resolved in Result 5. |
 | 2 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`) | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `'fuel-gauge@4000' does not match any of the regexes: ...` | `binding-gap (resolved)` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:135-227` has no `^fuel-gauge@[0-9a-f]+$` entry and sets `additionalProperties: false` at line `250` (unchanged from `v7.3.9` `1dc40cd65935`). Shared `arch/arm64/boot/dts/qcom/pm8150b.dtsi:186-192` adds disabled `pm8150b_fg: fuel-gauge@4000` (in `ccf5257d78a6`, absent in `v7.3.9` `1dc40cd65935`). Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. Resolved in Result 4. |
 | 3 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`), prop `charger@1000` | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `charger@1000: 'oneOf' conditional failed, one must be fixed: ...` (full text below) | `binding-gap (resolved)` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:157-163` validates every enabled `^charger@[0-9a-f]+$` child against `oneOf` of only 4 unrelated schemas: `qcom,pm8916-lbc.yaml:21` (`qcom,pm8916-lbc`), `qcom,pm8941-charger.yaml:15-16` (`qcom,pm8226-charger`, `qcom,pm8941-charger`), `qcom,pm8941-coincell.yaml:22-25` (`qcom,pm8998-coincell`, `qcom,pm8941-coincell`), and `qcom,pmi8998-charger.yaml:15-16` (`qcom,pmi8998-charger`, `qcom,pm660-charger`). None covers `qcom,pm8150b-charger` (`pm8150b.dtsi:109-129`, added in `ccf5257d78a6`, updated in `07e2fa541429`). CPH2207 enables it with `qcom,monitor-only;` (`sm8250-oppo-cph2207.dts:708-717`), a repo-local driver property (`drivers/power/supply/qcom_pm8150b_charger.c:1372`) with no binding. `sm8250-oneplus-instantnoodlep.dtb` emits the same `charger@1000` `oneOf` error (without `qcom,monitor-only`); `sm8250-mtp`/`hdk`/`edo-pdx203` suppress it only because `pm8150b_charger` stays `status = "disabled"`. Resolved in Result 4. |
 | 4 | `/soc@0/spmi@c440000/pmic@2/charger@1000` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['qcom,pm8150b-charger']` | `binding-gap (resolved)` | `git grep -n pm8150b-charger Documentation/devicetree/bindings/` has 0 matches. Defined in shared `pm8150b.dtsi:109-129` (absent in `v7.3.9` `1dc40cd65935`, added in `ccf5257d78a6`); driver match at `drivers/power/supply/qcom_pm8150b_charger.c:1530`. Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. Resolved in Result 4. |
@@ -220,4 +220,53 @@ make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 CHECK_DTBS=y \
 - On `sm8250-oppo-cph2207.dtb`, `dt-validate -s` (errors only) exits `0` with `0` output lines; `dt-validate -m -u` reports only finding #1 (`touchscreen@48`: `['samsung,s6sy792']` unmatched warning). Findings #2, #3, #4, and #5 are reclassified `binding-gap (resolved)`.
 - On `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb`, only the two pre-existing `fastrpc (shared-dma-pool)` errors remain.
 - `grep -n -E 'pm8150b|charger@1000|fuel-gauge@4000|qcom,fuel-gauge|qcom,monitor-only'` on the post-edit `CHECK_DTBS=y` log returns `0` matches across all five DTBs.
+- **Device unchanged / not measured.** Host-only validation; no flashing, reboot, or device access performed.
+
+## Result 5 — S6SY792 Touchscreen DT Binding (Issue #24)
+
+- **Date:** 2026-12-21
+- **Branch / base HEAD:** `mb014-bringup` at `20f833b8a0c4`
+- **Tooling:** `~/.local/bin/dt-validate` (`dtschema 2026.12`), `yamllint 1.38.0`, `ARCH=arm64 LLVM=1`, `O=/tmp/cph2207-dtb-findings`
+- **Scope:** Host-only schema update; no driver code, DTS node content, `touchscreen-size-x/y` values, or panel/supply wiring was changed.
+
+### Schema change
+
+- Extended `Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml` (rather than adding a separate `samsung,s6sy792.yaml`, because `drivers/input/touchscreen/s6sy761.c` handles both compatibles with the same required properties and all seven in-tree `samsung,s6sy761` DTS/DTSI users remain valid):
+  - Updated `title` to `Samsung S6SY761/S6SY792 touchscreen controller`
+  - Added `description` noting that on `CPH2207EEA` the S6SY792 firmware reports 5x sub-pixel coordinates (`0..5399` x `0..11999`) despite register `0x23` advertising `1080x2400`, so `touchscreen-size-x/y` of `5400`/`12000` are controller units rather than panel pixels
+  - Changed `compatible` from `const: samsung,s6sy761` to `enum: [samsung,s6sy761, samsung,s6sy792]`
+  - Added optional `reset-gpios: true` (driver calls `devm_gpiod_get_optional(&client->dev, "reset", GPIOD_OUT_HIGH)` at `drivers/input/touchscreen/s6sy761.c:759`)
+  - Kept `required` and `unevaluatedProperties: false` unchanged.
+
+### Binding checks (all exit `0`)
+
+```sh
+yamllint -c Documentation/devicetree/bindings/.yamllint \
+  Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
+# exit 0
+
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
+  DT_SCHEMA_FILES="input/touchscreen/samsung,s6sy761.yaml"
+# exit 0 (SCHEMA, CHKDT, LINT, STYLE, DTEX, DTC [C])
+```
+
+### Before / after DTB validation (`dt-validate -m -u`, `--json-output`)
+
+```sh
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 CHECK_DTBS=y \
+  qcom/sm8250-oppo-cph2207.dtb qcom/sm8250-mtp.dtb qcom/sm8250-hdk.dtb \
+  qcom/sm8250-sony-xperia-edo-pdx203.dtb qcom/sm8250-oneplus-instantnoodlep.dtb
+# exit 0 (before and after; pre-edit targets were already up to date in build dir)
+```
+
+| DTB | Before (`total`: `error` / `warning`) | After (`total`: `error` / `warning`) | Removed findings | Added |
+|---|---|---|---|---|
+| `sm8250-oppo-cph2207.dtb` | `1` (`0` / `1`) | `0` (`0` / `0`) | #1 (`samsung,s6sy792` unmatched) | `0` |
+| `sm8250-mtp.dtb` | `2` (`2` / `0`) | `2` (`2` / `0`) | none (identical JSON) | `0` |
+| `sm8250-hdk.dtb` | `2` (`2` / `0`) | `2` (`2` / `0`) | none (identical JSON) | `0` |
+| `sm8250-sony-xperia-edo-pdx203.dtb` | `2` (`2` / `0`) | `2` (`2` / `0`) | none (identical JSON) | `0` |
+| `sm8250-oneplus-instantnoodlep.dtb` | `51` (`44` / `7`) | `51` (`44` / `7`) | none (identical JSON) | `0` |
+
+- On `sm8250-oppo-cph2207.dtb`, `dt-validate -s`, `dt-validate -m -u`, and `dt-validate -m -s ... -l samsung,s6sy761.yaml` all exit `0` with `0` findings (`touchscreen-size-x = <5400>`, `touchscreen-size-y = <12000>`, and `reset-gpios` validated cleanly in the compiled DTB). Finding #1 is reclassified `binding-gap (resolved)`.
+- Additional `CHECK_DTBS=y` pass covering the remaining in-tree `samsung,s6sy761` users (`qcom/sdm845-samsung-starqltechn.dtb`, `qcom/sm6350-sony-xperia-lena-pdx213.dtb`, `qcom/sm6375-sony-xperia-murray-pdx225.dtb`, `qcom/sm8450-sony-xperia-nagara-pdx223.dtb`, `exynos/exynos8895-dreamlte.dtb`) exited `0` with `0` `s6sy`/`touchscreen` findings.
 - **Device unchanged / not measured.** Host-only validation; no flashing, reboot, or device access performed.
