@@ -71,6 +71,20 @@
 
 	battery: battery {
 		compatible = "simple-battery";
+		/*
+		 * 2S dual-cell pack (2x 2225 mAh; bq28z610-0 reports
+		 * charge_full_design = 2225000 uAh, MP2650 REG07h BAT_NUM = 0).
+		 * voltage-min-design-microvolt uses the documented 2S MP2650
+		 * REG07h precharge threshold (6.8 V = 3.4 V/cell).
+		 * energy-full-design-microwatt-hours assumes nominal voltage
+		 * is the midpoint between REG07h (6.8 V) and REG04h VBATT_REG
+		 * (4.3625 V/cell * 2 = 8.725 V): 7.7625 V * 2.225 Ah =
+		 * 17271562.5 uWh, rounded to nearest mWh (17272000 uWh).
+		 * Exact pack datasheet values are not in this repository.
+		 */
+		voltage-min-design-microvolt = <6800000>;
+		energy-full-design-microwatt-hours = <17272000>;
+		charge-full-design-microamp-hours = <2225000>;
 	};
 
 	gpio_keys: gpio-keys {
@@ -438,6 +452,13 @@
 	charger@5c {
 		compatible = "mps,mp2650";
 		reg = <0x5c>;
+		/*
+		 * One-way pairing only: power_supply_check_supplies() defers
+		 * probe until all power-supplies phandles register, so a
+		 * reverse phandle on fuel-gauge@55 would deadlock both drivers
+		 * (and defer built-in bq28z610 on the mp2650 module).
+		 */
+		power-supplies = <&fuel_gauge>;
 	};
 };
 
@@ -482,7 +503,7 @@
 	clock-frequency = <100000>;
 	status = "okay";
 
-	fuel-gauge@55 {
+	fuel_gauge: fuel-gauge@55 {
 		compatible = "ti,bq28z610";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
