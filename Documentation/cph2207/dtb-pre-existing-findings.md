@@ -37,10 +37,10 @@ dt-validate -m -u Documentation/devicetree/bindings \
 | # | Node path | Level / Type | Producing schema | Message (summary; full text below) | Class | Evidence |
 |---|---|---|---|---|---|---|
 | 1 | `/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@48` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['samsung,s6sy792']` | `binding-gap` | `Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml:17` accepts only `const: samsung,s6sy761`; `git grep -n s6sy792 Documentation/devicetree/bindings/` has 0 matches. Repo driver `drivers/input/touchscreen/s6sy761.c:882` adds `samsung,s6sy792` without a binding update. DTS node at `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts:481`. |
-| 2 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`) | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `'fuel-gauge@4000' does not match any of the regexes: ...` | `binding-gap` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:135-227` has no `^fuel-gauge@[0-9a-f]+$` entry and sets `additionalProperties: false` at line `250` (unchanged from `v7.3.9` `1dc40cd65935`). Shared `arch/arm64/boot/dts/qcom/pm8150b.dtsi:186-192` adds disabled `pm8150b_fg: fuel-gauge@4000` (in `ccf5257d78a6`, absent in `v7.3.9` `1dc40cd65935`). Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. |
-| 3 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`), prop `charger@1000` | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `charger@1000: 'oneOf' conditional failed, one must be fixed: ...` (full text below) | `binding-gap` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:157-163` validates every enabled `^charger@[0-9a-f]+$` child against `oneOf` of only 4 unrelated schemas: `qcom,pm8916-lbc.yaml:21` (`qcom,pm8916-lbc`), `qcom,pm8941-charger.yaml:15-16` (`qcom,pm8226-charger`, `qcom,pm8941-charger`), `qcom,pm8941-coincell.yaml:22-25` (`qcom,pm8998-coincell`, `qcom,pm8941-coincell`), and `qcom,pmi8998-charger.yaml:15-16` (`qcom,pmi8998-charger`, `qcom,pm660-charger`). None covers `qcom,pm8150b-charger` (`pm8150b.dtsi:109-129`, added in `ccf5257d78a6`, updated in `07e2fa541429`). CPH2207 enables it with `qcom,monitor-only;` (`sm8250-oppo-cph2207.dts:708-717`), a repo-local driver property (`drivers/power/supply/qcom_pm8150b_charger.c:1372`) with no binding. `sm8250-oneplus-instantnoodlep.dtb` emits the same `charger@1000` `oneOf` error (without `qcom,monitor-only`); `sm8250-mtp`/`hdk`/`edo-pdx203` suppress it only because `pm8150b_charger` stays `status = "disabled"`. |
-| 4 | `/soc@0/spmi@c440000/pmic@2/charger@1000` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['qcom,pm8150b-charger']` | `binding-gap` | `git grep -n pm8150b-charger Documentation/devicetree/bindings/` has 0 matches. Defined in shared `pm8150b.dtsi:109-129` (absent in `v7.3.9` `1dc40cd65935`, added in `ccf5257d78a6`); driver match at `drivers/power/supply/qcom_pm8150b_charger.c:1530`. Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. |
-| 5 | `/soc@0/spmi@c440000/pmic@2/fuel-gauge@4000` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['qcom,pm8150b-fg']` | `binding-gap` | `git grep -n pm8150b-fg Documentation/devicetree/bindings/` has 0 matches. Defined in shared `pm8150b.dtsi:186-192` (`status = "disabled"`, absent in `v7.3.9` `1dc40cd65935`, added in `ccf5257d78a6`); driver match at `drivers/power/supply/qcom_fg.c:1351`. Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. |
+| 2 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`) | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `'fuel-gauge@4000' does not match any of the regexes: ...` | `binding-gap (resolved)` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:135-227` has no `^fuel-gauge@[0-9a-f]+$` entry and sets `additionalProperties: false` at line `250` (unchanged from `v7.3.9` `1dc40cd65935`). Shared `arch/arm64/boot/dts/qcom/pm8150b.dtsi:186-192` adds disabled `pm8150b_fg: fuel-gauge@4000` (in `ccf5257d78a6`, absent in `v7.3.9` `1dc40cd65935`). Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. Resolved in Result 4. |
+| 3 | `/soc@0/spmi@c440000/pmic@2` (`qcom,pm8150b`), prop `charger@1000` | `error` / `validation` | `http://devicetree.org/schemas/mfd/qcom,spmi-pmic.yaml` | `charger@1000: 'oneOf' conditional failed, one must be fixed: ...` (full text below) | `binding-gap (resolved)` | `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml:157-163` validates every enabled `^charger@[0-9a-f]+$` child against `oneOf` of only 4 unrelated schemas: `qcom,pm8916-lbc.yaml:21` (`qcom,pm8916-lbc`), `qcom,pm8941-charger.yaml:15-16` (`qcom,pm8226-charger`, `qcom,pm8941-charger`), `qcom,pm8941-coincell.yaml:22-25` (`qcom,pm8998-coincell`, `qcom,pm8941-coincell`), and `qcom,pmi8998-charger.yaml:15-16` (`qcom,pmi8998-charger`, `qcom,pm660-charger`). None covers `qcom,pm8150b-charger` (`pm8150b.dtsi:109-129`, added in `ccf5257d78a6`, updated in `07e2fa541429`). CPH2207 enables it with `qcom,monitor-only;` (`sm8250-oppo-cph2207.dts:708-717`), a repo-local driver property (`drivers/power/supply/qcom_pm8150b_charger.c:1372`) with no binding. `sm8250-oneplus-instantnoodlep.dtb` emits the same `charger@1000` `oneOf` error (without `qcom,monitor-only`); `sm8250-mtp`/`hdk`/`edo-pdx203` suppress it only because `pm8150b_charger` stays `status = "disabled"`. Resolved in Result 4. |
+| 4 | `/soc@0/spmi@c440000/pmic@2/charger@1000` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['qcom,pm8150b-charger']` | `binding-gap (resolved)` | `git grep -n pm8150b-charger Documentation/devicetree/bindings/` has 0 matches. Defined in shared `pm8150b.dtsi:109-129` (absent in `v7.3.9` `1dc40cd65935`, added in `ccf5257d78a6`); driver match at `drivers/power/supply/qcom_pm8150b_charger.c:1530`. Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. Resolved in Result 4. |
+| 5 | `/soc@0/spmi@c440000/pmic@2/fuel-gauge@4000` | `warning` / `unmatched` | none (`-m` unmatched) | `failed to match any schema with compatible: ['qcom,pm8150b-fg']` | `binding-gap (resolved)` | `git grep -n pm8150b-fg Documentation/devicetree/bindings/` has 0 matches. Defined in shared `pm8150b.dtsi:186-192` (`status = "disabled"`, absent in `v7.3.9` `1dc40cd65935`, added in `ccf5257d78a6`); driver match at `drivers/power/supply/qcom_fg.c:1351`. Also emitted on `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, `sm8250-oneplus-instantnoodlep.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb` in this tree. Resolved in Result 4. |
 | 6 | `/gpio-keys` | `error` / `validation` | `http://devicetree.org/schemas/input/gpio-keys.yaml` | `'vol-down', 'vol-up' do not match any of the regexes: '^(button\|event\|key\|switch\|(button\|event\|key\|switch)-[a-z0-9-]+\|[a-z0-9-]+-(button\|event\|key\|switch))$', '^pinctrl-[0-9]+$'` | `dts-mistake` | `Documentation/devicetree/bindings/input/gpio-keys.yaml:26` requires key child node names to start/end with `button`, `event`, `key`, or `switch` (`additionalProperties: false` at line `149`; unchanged from `v7.3.9` `1dc40cd65935`). `sm8250-oppo-cph2207.dts:102,111` used `vol-up`/`vol-down` (matching downstream `sm8250-oneplus-common.dtsi:125,134`). All upstream SM8250 boards use `key-vol-up`/`key-vol-down` (`sm8250-hdk.dts:60`, `sm8250-lenovo-q706f.dts:65`, `sm8250-samsung-common.dtsi:31`, `sm8250-sony-xperia-edo.dtsi:80`, `sm8250-xiaomi-elish-common.dtsi:77`, `sm8250-xiaomi-pipa-common.dtsi:138`). No phandle references them, and `drivers/input/keyboard/gpio_keys.c:809` reads `"label"`, not the node name. |
 
 ### Full verbatim `CHECK_DTBS=y` output (pre-edit)
@@ -149,3 +149,75 @@ This work is strictly host-only (`uid=10000`, no `sudo`).
 - No charging threshold, current limit, or voltage limit was changed (`qcom,monitor-only;` preserved on `&pm8150b_charger`).
 - Touch stays closed; lock screen stays removed.
 - All device-measurement checkboxes on issues `#25` and `#14` stay unticked.
+
+## Result 4 — PM8150B Charger and Fuel-Gauge DT Bindings (Issues #14, #25)
+
+- **Date:** 2026-12-21
+- **Branch / base HEAD:** `mb014-bringup` at `a101e0fef5ee`
+- **Tooling:** `~/.local/bin/dt-validate` (`dtschema 2026.12`), `yamllint 1.38.0`, `ARCH=arm64 LLVM=1`, `O=/tmp/cph2207-dtb-findings`
+- **Scope:** Host-only schema additions; no driver code, DTS content, or `qcom,monitor-only` behavior was changed.
+
+### Schema changes
+
+- Added `Documentation/devicetree/bindings/power/supply/qcom,pm8150b-charger.yaml`:
+  - `compatible`: `const: qcom,pm8150b-charger` (`drivers/power/supply/qcom_pm8150b_charger.c:1530`)
+  - `reg`: `maxItems: 1` (`qcom_pm8150b_charger.c:1381`)
+  - `interrupts` / `interrupt-names` (`minItems: 4`, 5 ordered items matching `pm8150b.dtsi:113-122`): `usbin-plugin` (`:1474`), `bat-ov` (`:1469`), `wdog-bark` (`:1498`), `usbin-icl-change` (`:1479`), and optional `usbin-src-change` (`:1487`, `platform_get_irq_byname_optional`)
+  - `io-channels` / `io-channel-names` (ordered per `pm8150b.dtsi:124-126`): `usb_in_i_uv` (`:1391`), `usb_in_v_div_16` (`:1386`)
+  - Optional via `$ref: power-supply.yaml#`: `monitored-battery` (`:1430`, `power_supply_get_battery_info`, skipped when `qcom,monitor-only`), `power-supplies` (`:1373`, `device_property_present`)
+  - Optional vendor properties: `qcom,monitor-only` (`type: boolean`, `:1372`), `qcom,fuel-gauge` (`phandle`, `:891-892`, `power_supply_get_by_reference`)
+  - Required: `compatible`, `reg`, `interrupts`, `interrupt-names`, `io-channels`, `io-channel-names`; `additionalProperties: false`
+- Added `Documentation/devicetree/bindings/power/supply/qcom,pm8150b-fg.yaml`:
+  - `compatible`: `const: qcom,pm8150b-fg` (`drivers/power/supply/qcom_fg.c:1351`; `qcom,pmi8994-fg` and `qcom,pmi8998-fg` have no DT users in this tree and were not bound here)
+  - `reg`: `maxItems: 1` (`qcom_fg.c:1167`, `of_get_address`)
+  - `interrupts` / `interrupt-names`: `soc-delta` (`qcom_fg.c:1297`, `of_irq_get_byname`; `mem-avail` at `:1230` applies only to `qcom,pmi8994-fg`)
+  - Optional via `$ref: power-supply.yaml#`: `monitored-battery` (`:1222`, `power_supply_get_battery_info`), `power-supplies` (present on `sm8250-xiaomi-pipa-common.dtsi:917`; note `qcom_fg.c:1313` currently calls `power_supply_get_by_name("power-supplies")` rather than reading DT, left unmodified)
+  - Required: `compatible`, `reg`, `interrupts`, `interrupt-names`; `additionalProperties: false`
+- Extended `Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml`:
+  - Added `/schemas/power/supply/qcom,pm8150b-charger.yaml#` to `^charger@[0-9a-f]+$` `oneOf`
+  - Added `^fuel-gauge@[0-9a-f]+$` with `oneOf` over `/schemas/power/supply/qcom,pm8150b-fg.yaml#` (no other Qualcomm SPMI PMIC FG binding exists in the tree; `qcom,pm8916-bms-vm.yaml` uses `^battery@[0-9a-f]+$`)
+  - Kept `additionalProperties: false` unchanged; no other schema edited.
+
+### Binding checks (all exit `0`)
+
+```sh
+yamllint -c Documentation/devicetree/bindings/.yamllint \
+  Documentation/devicetree/bindings/power/supply/qcom,pm8150b-charger.yaml \
+  Documentation/devicetree/bindings/power/supply/qcom,pm8150b-fg.yaml \
+  Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
+# exit 0
+
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
+  DT_SCHEMA_FILES="power/supply/qcom,pm8150b-charger.yaml"
+# exit 0 (CHKDT, LINT, STYLE, DTEX, DTC [C])
+
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
+  DT_SCHEMA_FILES="power/supply/qcom,pm8150b-fg.yaml"
+# exit 0 (CHKDT, LINT, STYLE, DTEX, DTC [C])
+
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
+  DT_SCHEMA_FILES="mfd/qcom,spmi-pmic.yaml"
+# exit 0 (CHKDT, LINT, STYLE, DTEX, DTC [C])
+```
+
+### Before / after DTB validation (`dt-validate -m -u`, `--json-output`)
+
+```sh
+make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 CHECK_DTBS=y \
+  qcom/sm8250-oppo-cph2207.dtb qcom/sm8250-mtp.dtb qcom/sm8250-hdk.dtb \
+  qcom/sm8250-oneplus-instantnoodlep.dtb qcom/sm8250-sony-xperia-edo-pdx203.dtb
+# exit 0 (before and after)
+```
+
+| DTB | Before (`total`: `error` / `warning`) | After (`total`: `error` / `warning`) | Removed findings | Added |
+|---|---|---|---|---|
+| `sm8250-oppo-cph2207.dtb` | `5` (`2` / `3`) | `1` (`0` / `1`) | #2, #3, #4, #5 | `0` |
+| `sm8250-mtp.dtb` | `5` (`3` / `2`) | `2` (`2` / `0`) | #2, #4, #5 | `0` |
+| `sm8250-hdk.dtb` | `5` (`3` / `2`) | `2` (`2` / `0`) | #2, #4, #5 | `0` |
+| `sm8250-sony-xperia-edo-pdx203.dtb` | `5` (`3` / `2`) | `2` (`2` / `0`) | #2, #4, #5 | `0` |
+| `sm8250-oneplus-instantnoodlep.dtb` | `56` (`47` / `9`) | `51` (`44` / `7`) | #2, #3, #4, #5, plus `dt-core.yaml` error on `charger@1000`'s previously unbound `qcom,fuel-gauge` phandle (`b'\x00\x00\x01\x1c'`) | `0` |
+
+- On `sm8250-oppo-cph2207.dtb`, `dt-validate -s` (errors only) exits `0` with `0` output lines; `dt-validate -m -u` reports only finding #1 (`touchscreen@48`: `['samsung,s6sy792']` unmatched warning). Findings #2, #3, #4, and #5 are reclassified `binding-gap (resolved)`.
+- On `sm8250-mtp.dtb`, `sm8250-hdk.dtb`, and `sm8250-sony-xperia-edo-pdx203.dtb`, only the two pre-existing `fastrpc (shared-dma-pool)` errors remain.
+- `grep -n -E 'pm8150b|charger@1000|fuel-gauge@4000|qcom,fuel-gauge|qcom,monitor-only'` on the post-edit `CHECK_DTBS=y` log returns `0` matches across all five DTBs.
+- **Device unchanged / not measured.** Host-only validation; no flashing, reboot, or device access performed.
