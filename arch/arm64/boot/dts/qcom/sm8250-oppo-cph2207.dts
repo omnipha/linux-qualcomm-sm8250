@@ -99,7 +99,7 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&volume_up_gpio &volume_down_gpio>;
 
-		vol-up {
+		key-vol-up {
 			label = "Volume Up";
 			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
 			linux,code = <KEY_VOLUMEUP>;
@@ -108,7 +108,7 @@
 			wakeup-source;
 		};
 
-		vol-down {
+		key-vol-down {
 			label = "Volume Down";
 			gpios = <&pm8150_gpios 7 GPIO_ACTIVE_LOW>;
 			linux,code = <KEY_VOLUMEDOWN>;
