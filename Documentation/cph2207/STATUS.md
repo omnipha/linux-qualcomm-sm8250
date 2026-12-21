@@ -44,7 +44,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 | | Area | State | Open |
 |---|---|---|---|
-| 🟡 | Battery, charging | `bq28z610-0` (`i2c16@0x55`), read-only `mp2650-charger` (`i2c5@0x5c`), read-only `pm8150b-charger` (`qcom,monitor-only`); `da9313@0x68` audited; `upower` + `deck` icon & `%` label live (`#25`) | Wall-charger swap, `deck` `PENDING_CHARGE`, full `mp2650` driver |
+| 🟡 | Battery, charging | `bq28z610-0` (`i2c16@0x55`), full `mp2650` driver (`mp2650-charger`, `i2c5@0x5c`, read-only probe; device verification pending), read-only `pm8150b-charger` (`qcom,monitor-only`); `da9313@0x68` audited; `upower` + `deck` icon & `%` label live (`#25`) | Wall-charger swap, `deck` `PENDING_CHARGE`, `mp2650` device verification |
 
 ## ⚪ Not measured
 
