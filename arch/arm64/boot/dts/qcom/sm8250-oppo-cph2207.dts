@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 /*
- * OPPO Find X3 Neo (CPH2207 / OP4F0BL1), USB-only bring-up.
+ * OPPO Find X3 Neo (CPH2207 / OP4F0BL1).
  *
- * Experimental: never booted on this device.  The original selected DTB 12
- * and DTBO 26 identify the USB controller, PHYs, RPMh rails and memory
+ * Active bring-up: boot, Debian 13 rootfs on UFS, USB NCM gadget, display
+ * (90 Hz), touch, Wi-Fi, GPU and UI stack were measured on one unit on
+ * 2026-12-20 (kernel 7.3.9-g626df16b475b); battery/charging is partial and
+ * HEAD battery/Bluetooth changes await device verification (see
+ * Documentation/cph2207/STATUS.md).  The original selected DTB 12 and
+ * DTBO 26 identify the USB controller, PHYs, RPMh rails and memory
  * reservations; see issues #8 and #9.  Neither the upstream MTP board nor
  * the OnePlus tree describes this OPPO board.
  */

@@ -45,7 +45,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 | | Area | State | Open |
 |---|---|---|---|
-| 🟡 | Battery, charging | `bq28z610-0` (`i2c16@0x55`), full `mp2650` driver (`mp2650-charger`, `i2c5@0x5c`, read-only probe; device verification pending), `mps,mp2650.yaml` binding landed, `battery` 2S design node & one-way `power-supplies` pairing done (device verification pending), read-only `pm8150b-charger` (`qcom,monitor-only`); `da9313@0x68` audited; `upower` + `deck` icon & `%` label live (`#25`) | Wall-charger swap, `deck` `PENDING_CHARGE`, `mp2650`/DT device verification |
+| 🟡 | Battery, charging | `bq28z610-0` (`i2c16@0x55`), full `mp2650` driver (`mp2650-charger`, `i2c5@0x5c`, read-only probe; device verification pending), `mps,mp2650.yaml` binding landed, `battery` 2S design node & one-way `power-supplies` pairing done (device verification pending), read-only `pm8150b-charger` (`qcom,monitor-only`); `da9313@0x68` audited; `upower` + `deck` icon & `%` label live (`#25`); HEAD battery stack built (device verification pending) | Wall-charger swap, `deck` `PENDING_CHARGE`, `mp2650`/DT device verification |
 
 ## ⚪ Not measured
 
