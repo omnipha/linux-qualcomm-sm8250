@@ -13,15 +13,16 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, `2026-12-20`), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
+Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`; acceptance re-measured `2026-12-23T01:39Z`, uptime `2d5h57m`, no reboot), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
 
 ## 🧱 Core
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | Linux `7.3.9` boots via `fastboot boot`; Debian 13 ext4 rootfs on `/dev/sda11` (`221G`), PID 1 systemd, verified across reboots (`2026-12-20`) | Long soak |
-| ✅ | USB | NCM gadget `18d1:d001`, SSH key-only on `172.16.42.1`, rescue-only `metric 1000` route (`172.16.42.2`); `soft_connect` disconnect/reconnect & DHCP renewal passed (`2026-12-20`) | Physical cable replug |
-| ✅ | Fastboot return | 600 s watchdog returns a dead-link boot to fastboot (`#18`); 26 min idle without false trigger (`2026-12-20`) | |
+| ✅ | Boot, storage | Linux `7.3.9-g626df16b475b` boots via `fastboot boot`; Debian GNU/Linux 13 (`trixie`) ext4 rootfs on `/dev/sda11` (`221G`), PID 1 `/sbin/init` (`systemd`); `apt-get -s upgrade` `rc=0` over `wlp1s0` `metric 400` (`login.defs` `1:4.17.5-0+deb13u1`, `passwd` from `Debian-Security:13/stable-security`) (`#23`, `2026-12-23T01:39Z`; prior reboots `2026-12-20`) | Long soak; `apt` over NCM route not re-measured `2026-12-23` (`usb0` `NO-CARRIER`); real upgrade root-gated |
+| ✅ | USB | NCM gadget `18d1:d001`, SSH key-only on `172.16.42.1`, rescue-only `metric 1000` route (`172.16.42.2`); `soft_connect` disconnect/reconnect & DHCP renewal passed (`2026-12-20`). At `2026-12-23T01:39Z`: `172.16.42.1/24` `NO-CARRIER`, `metric 1000 linkdown`, UDC `state=default` | Physical cable replug; live SSH probe on `2026-12-23` requires USB link |
+| ✅ | Fastboot return | 600 s boot-time watchdog returns a dead-link boot to fastboot (`#18`); 26 min idle without false trigger (`2026-12-20`). At `2026-12-23T01:39Z`: `mb014-net-watchdog.service` `inactive (dead)` since `1970-01-01`, Main PID `297` `status=0/SUCCESS` | Post-boot watchdog disarmed once healthy (not active after boot) |
+| 🟡 | pstore | `/sys/fs/pstore` mounted (`pstore`, `rw,relatime`), `/sys/module/ramoops` present, `ramoops-1` in `/proc/consoles`, DTS `ramoops@b0000000` (`0x400000`, `record/console/ftrace 0x40000`, `pmsg 0x200000`, `no-map`) (`#19`, `2026-12-23T01:39Z`); warm-panic recovery passed earlier at `7.3.9-g03e7c126e8fe` (`2026-12-20`) | Warm-panic persistence not re-measured on `7.3.9-g626df16b475b` (reboot-gated); `CONFIG_PSTORE_FTRACE` unset (`ftrace-size` unused) |
 | ✅ | Wi-Fi | QCA6390 `ath11k`; scan `66–71` BSS; WPA2 profile connected, reboot-persistent, `metric 400` default route (`2026-12-20`) | Roaming/soak |
 | ⚪ | Bluetooth | `uart6` (`serial@998000`) + `qcom,qca6390-bt` serdev DTS landed (`#26`, build-only; device bring-up pending host step); bindings validated (dtschema) | Firmware staging, `bluez`, `fastboot boot`, `hci0`/rfkill verification (pending external host) |
 | ✅ | GPU | Adreno 650 GLES2 + dmabuf rendering in `keel`; post-root `a650_sqe.fw`/`a650_gmu.bin` loaded, zero faults/hangchecks (`2026-12-20`) | Vulkan |
@@ -30,7 +31,8 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Display | Native panel `panel-amb655x` on `msm_dpu`, `DSI-1` `1080x2400`, backlight (`#20`) | |
+| ✅ | Display | Native panel `panel-amb655x` (`AMB655XL08`, `oppo,amb655xl08`) on `msm_dpu` (`mdss`, `mdss_dsi0`, `mdss_dsi0_phy`), `card1-DSI-1` `1080x2400`, `fb0` -> `ae01000.display-controller/graphics/fb0`, `card1-Writeback-1`, `renderD128`, backlight, `androidboot.panel_err=0` (`#20`, `2026-12-23T01:39Z`) | Acceptance names `/dev/dri/card0`; measured node is `card1`. Visual/camera confirmation & `gpio61`/`gpio8` check pending |
+| 🟡 | Console | Text console measured: `console=tty0 fbcon=nodefer`, `/proc/consoles` lists `tty0` (and `ramoops-1`), `fb0` -> `ae01000.display-controller/graphics/fb0` (`#19`, `2026-12-23T01:39Z`) | Initramfs status screen not measured on panel; owner view/camera confirmation pending |
 | ✅ | 90 Hz | `keel.ini` `1080x2400@90Hz`; two 10-min DSI stability runs passed with `0` new errors (`2026-12-20`) | |
 | ✅ | Touch | `s6sy792` works; event-stack clear fix `197c19905`, owner-confirmed (`#24`) | |
 

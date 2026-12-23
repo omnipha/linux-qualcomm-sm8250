@@ -1656,3 +1656,166 @@ Touch (`#24`) remains closed; Wi-Fi NM profile untouched.
 | **Audio (ADSP / Bolero / WCD938x / amps)** | `adsp_mem` (`0x91b00000`) in board DTS; `smp2p-adsp` + `adsp-rpc-remote-heap` live; `qupv3_id_2` enabled (shares bus with `i2c15`); `dtb12` `i2c@884000` (`&i2c15`) lists `fsa4480@42`, `tfa98xx@35`/`@34` (`vdd=pm8150_s4` `1.8 V`, already `vreg_s4a_1p8`), `ak4376@10` (`pdn=gpio140`); `dtbo26` lists `bolero-cdc`, `swr0/1/2` (`3250000`/`3210000`/`3230000`), `wcd938x-codec` + RX/TX slaves (`wsa881x` entries also appear in MTP-derived `dtbo26`); configs enabled: `QDSP6=y`, `SM8250=m`, `WCD938X{,_SDW}=m`, `TFA987X=m`, `Q6V5_PAS=m`, `SOUNDWIRE_QCOM=m`, `FSA4480=y`, `LPASS_LPI=m`, `PD_MAPPER=y` | `/dev/snd` has only `timer` (no soundcards); `3370000.codec` deferred (`va_macro: unable to get macro clock`); `adsp` (`remoteproc@17300000`), `i2c15` (`fsa4480`/`tfa98xx`/`ak4376`), `bolero`/SoundWire/`wcd938x`/`sound` nodes absent in `sm8250-oppo-cph2207.dts`; `adsp.mbn` missing from `/lib/firmware/qcom/sm8250/oppo/cph2207/` (and `super-ro/vendor-fw/`); `CONFIG_SND_SOC_AK4375` unset (`ak4376` DAC) |
 
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`, `#25`.
+
+## 2026-12-23T01:39Z — Acceptance evidence for `#19`, `#20`, and `#23` (no reboot)
+
+Supervisor-measured on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`,
+`SM8250` / `kona`, serial redacted; no root, no flashing, no reboot, no MACs,
+SSIDs, BSSIDs, or pairing data). Same boot recorded above:
+
+- **Kernel / boot**: `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot
+  `2026-12-20 19:42`, uptime `2d5h57m`).
+- **Device identity & cmdline**:
+  - `/proc/device-tree/model` = `"Qualcomm Technologies, Inc. kona MTP"`.
+  - Cmdline includes `androidboot.prjname=20828`,
+    `project_codename=instantnoodle`, `oplus.brand=OnePlus`,
+    `console=tty0 fbcon=nodefer`,
+    `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+    `androidboot.panel_err=0`.
+  - `omnipha-ui.service`: `active`.
+
+### `#20` — Native DRM display (`card1-DSI-1`) & source backing
+
+- **Measured DRM / fbdev**:
+  - `/sys/class/drm`: `card1`, `card1-DSI-1`, `card1-Writeback-1`, `renderD128`.
+  - `/sys/class/graphics/fb0` -> `.../ae01000.display-controller/graphics/fb0`.
+  - Cmdline:
+    `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+    `androidboot.panel_err=0`.
+- **Acceptance path discrepancy**: `#20` acceptance names `/dev/dri/card0`;
+  the measured native DRM node is **`card1`**, and the panel connector is
+  **`card1-DSI-1`** (`card0` was only the earlier pre-MDSS `simpledrm` node
+  from `2026-12-20`).
+- **Repo source backing** (unchanged between running commit `626df16b475b` and
+  `c8efaebc0425`):
+  - `arch/arm64/boot/dts/qcom/sm8250.dtsi`:
+    - `mdss: display-subsystem@ae00000` (`qcom,sm8250-mdss`, line `4696`)
+    - `mdss_mdp: display-controller@ae01000` (`qcom,sm8250-dpu`, line `4729`)
+    - `mdss_dsi0: dsi@ae94000` (`qcom,sm8250-dsi-ctrl`, `qcom,mdss-dsi-ctrl`,
+      line `4883`; `mdss_dsi0_out` line `4935`)
+    - `mdss_dsi0_phy: phy@ae94400` (`qcom,dsi-phy-7nm`, line `4960`)
+  - `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`:
+    - `&mdss` (line `517`): `status = "okay";`
+    - `&mdss_dsi0` (line `521`): `vdda-supply = <&vreg_l9a_1p2>;`
+      (`pm8150_l9`), `status = "okay";`
+    - `display_panel: panel@0` (line `526`): `compatible = "oppo,amb655xl08";`,
+      `reg = <0>;`, `width-mm = <68>;`, `height-mm = <152>;`,
+      `reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;`,
+      `vddio-supply = <&vreg_l14a_1p8>;`, `vdd-supply = <&vreg_l13a_3p008>;`,
+      `vout-supply = <&vreg_l2c_1p12>;`, `pinctrl-names = "default", "sleep";`,
+      `pinctrl-0 = <&panel_reset_default &panel_vout_default
+      &panel_avdd_default &panel_vsync>;`,
+      `pinctrl-1 = <&panel_reset_suspend &panel_vout_suspend &panel_vsync>;`,
+      `panel_in` -> `&mdss_dsi0_out`
+    - `&mdss_dsi0_out` (line `560`): `data-lanes = <0 1 2 3>;`,
+      `remote-endpoint = <&panel_in>;`
+    - `&mdss_dsi0_phy` (line `566`): `vdds-supply = <&vreg_l5a_0p88>;`,
+      `status = "okay";`
+    - Panel pinctrl states under `&tlmm` (lines `638–689`):
+      `panel_avdd_default` (`gpio61`, `gpio`, `drive-strength = <8>`,
+      `bias-disable`, `output-high` — marked `UNVERIFIED` in DTS),
+      `panel_reset_default` (`gpio75`, `drv 8`, `bias-disable`),
+      `panel_reset_suspend` (`gpio75`, `drv 2`, `bias-pull-down`),
+      `panel_vout_default` (`gpio8`, `drv 8`, `bias-disable`, `output-high` —
+      `output-high` marked `UNVERIFIED` in DTS),
+      `panel_vout_suspend` (`gpio8`, `drv 2`, `bias-pull-down`),
+      `panel_vsync` (`gpio66`, `mdp_vsync`, `drv 2`, `bias-pull-down`).
+  - Panel driver: `drivers/gpu/drm/panel/panel-samsung-amb655x.c` (driver name
+    `panel-amb655x`, line `710`; `CONFIG_DRM_PANEL_SAMSUNG_AMB655X=y` in
+    `arch/arm64/configs/omnipha_sm8250_defconfig:4932`; `amb655x_of_match` line
+    `701` binds `"oppo,amb655xl08"` to `amb655xl08_oppo_desc`, line `682`,
+    exposing `1080x2400` at `90 Hz` preferred and `60 Hz`, `68x152 mm`, DSC
+    1.1, backlight `max=4095` / `default=400`, `12 ms` supply delays).
+- **Panel identity scope**: only what DTS/`STATUS.md` already assert
+  (`panel-amb655x` / `AMB655XL08` `1080x2400`). No additional panel identity is
+  claimed.
+- **Unmeasured / owner- or root-gated**: physical panel visual/camera
+  confirmation of console or DRM test pattern on `2026-12-23`; hardware
+  confirmation of `panel_avdd_default` (`gpio61`) and `panel_vout_default`
+  (`gpio8` `output-high`); reconciliation of `#20` acceptance wording (`card0`
+  vs measured `card1`).
+
+### `#19` — Text console & `pstore` (measured halves separated)
+
+- **Text console half (measured)**:
+  - Cmdline contains `console=tty0 fbcon=nodefer`.
+  - `/proc/consoles` lists `tty0` (and `ramoops-1`).
+  - `/sys/class/graphics/fb0` -> `.../ae01000.display-controller/graphics/fb0`.
+  - `arch/arm64/configs/omnipha_sm8250_defconfig`: `CONFIG_DRM_SIMPLEDRM=y`
+    (line `5002`), `CONFIG_FRAMEBUFFER_CONSOLE=y` (line `5124`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y` (line `5126`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_ROTATION=y` (line `5127`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER` unset (line `5128`).
+- **`pstore` / `ramoops` half (measured)**:
+  - Mount: `none on /sys/fs/pstore type pstore (rw,relatime)`.
+  - Module dir: `/sys/module/ramoops` present (`drivers`, `parameters`,
+    `uevent`).
+  - Console: `ramoops-1` listed in `/proc/consoles` (`fs/pstore/platform.c:414`
+    registers the console under `psinfo->name`; `fs/pstore/ram.c:446` sets
+    `.name = "ramoops"`).
+  - DTS (`arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts:279-287`):
+    `ramoops@b0000000`, `compatible = "ramoops"`,
+    `reg = <0x0 0xb0000000 0x0 0x400000>`, `record-size = <0x40000>`,
+    `console-size = <0x40000>`, `ftrace-size = <0x40000>`,
+    `pmsg-size = <0x200000>`, `no-map;`.
+  - `omnipha_sm8250_defconfig:8160-8166`: `CONFIG_PSTORE=y`,
+    `CONFIG_PSTORE_COMPRESS=y`, `CONFIG_PSTORE_CONSOLE=y`,
+    `CONFIG_PSTORE_PMSG=y`, `CONFIG_PSTORE_RAM=y`; `CONFIG_PSTORE_FTRACE` is
+    unset (so `ftrace-size = <0x40000>` is reserved in DTS but unused).
+  - Earlier warm-panic persistence (`console-ramoops-0`, `dmesg-ramoops-0`,
+    `pmsg-ramoops-0`) was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`,
+    not re-triggered on `7.3.9-g626df16b475b`.
+- **Initramfs status-screen half**: **NOT MEASURED on the panel** (earlier
+  `2026-12-20` `/dev/vcs1` and `/dev/fb0` hash checks were remote only; not
+  upgraded to met).
+- **Unmeasured / owner- or root-gated**: owner view or camera capture of
+  kernel messages and initramfs status screen on the physical panel;
+  warm-panic `pstore` capture/recovery on `7.3.9-g626df16b475b` (reboot-gated).
+
+### `#23` — Debian `trixie` PID 1, `apt`, routes, and watchdog
+
+- **Acceptance 1 (measured; route differs from issue wording)**:
+  - PID 1 = `/sbin/init` (`systemd`).
+  - `/etc/os-release`: `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"`.
+  - Rootfs: `/dev/sda11` (`221G` ext4).
+  - `apt-get -s upgrade`: `rc=0`, resolves `login.defs`
+    `1:4.17.5-0+deb13u1` and `passwd` from `Debian-Security:13/stable-security`.
+  - **Measured route**: `default via 192.168.178.1 dev wlp1s0 metric 400 (UP)`.
+    `apt` resolved over **`wlp1s0`**, NOT the NCM (`usb0`) route.
+- **Acceptance 2 (measured; link/unit state noted)**:
+  - `usb0` retains `172.16.42.1/24` (prior `2026-12-20` boots verified
+    key-only SSH on `172.16.42.1`; live SSH reachability over `usb0` was not
+    exercised during this `NO-CARRIER` snapshot).
+  - `mb014-net-watchdog.service` (600 s boot-time connectivity watchdog) is
+    present and exited `Main PID 297 status=0/SUCCESS`, currently
+    **`inactive (dead)` since `1970-01-01`** (pre-NTP wall-clock timestamp;
+    disarms once healthy at boot).
+- **Network / UDC state (`2026-12-23T01:39Z`)**:
+  - `default via 192.168.178.1 dev wlp1s0 metric 400 (UP)`
+  - `default via 172.16.42.2 dev usb0 metric 1000 linkdown`
+  - `usb0` `172.16.42.1/24` `NO-CARRIER`, UDC `state=default`
+  - `omnipha-ui.service`: `active`
+- **Unmeasured / owner- or root-gated**: `apt` over the NCM (`usb0`) route
+  (currently `NO-CARRIER` / UDC `state=default`; requires USB host link); live
+  SSH session over `172.16.42.1` on `2026-12-23`; non-simulated `apt-get upgrade`
+  (root-gated); physical USB-C cable replug; RAM-loop acceptance wording vs
+  persistent `/dev/sda11` boot; post-boot dead-link watchdog trigger (boot-time
+  unit is `inactive (dead)` once healthy).
+
+### Discrepancies / contradictions recorded (not edited away)
+
+1. `/proc/device-tree/model` reads `"Qualcomm Technologies, Inc. kona MTP"`,
+   whereas `sm8250-oppo-cph2207.dts:40` sets `model = "OPPO Find X3 Neo"`
+   (known `dtbo-empty-20828-fixups.img` root-property override).
+2. Cmdline reports `androidboot.prjname=20828`,
+   `project_codename=instantnoodle`, `oplus.brand=OnePlus`, and
+   `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+   whereas `sm8250-oppo-cph2207.dts` uses `compatible = "oppo,cph2207"` and
+   `compatible = "oppo,amb655xl08"` (DTBO 26 `20135` / `AMB655XL08`).
+3. `#20` acceptance names `/dev/dri/card0`; measured native DRM node is `card1`
+   (`card1-DSI-1`).
+4. `#23` acceptance 1 names `apt` over the NCM route; at `2026-12-23T01:39Z`
+   the active default route is `wlp1s0` (`metric 400`), while `usb0` is
+   `NO-CARRIER` (`metric 1000 linkdown`, UDC `state=default`).
+5. `mb014-net-watchdog.service` is `inactive (dead)` since `1970-01-01`
+   (pre-NTP wall-clock timestamp; exited `Main PID 297 status=0/SUCCESS`).
