@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 /*
- * OPPO Find X3 Neo (CPH2207 / OP4F0BL1), USB-only bring-up.
+ * OPPO Find X3 Neo (CPH2207 / OP4F0BL1).
  *
- * Experimental: never booted on this device.  The original selected DTB 12
- * and DTBO 26 identify the USB controller, PHYs, RPMh rails and memory
+ * Active bring-up: boot, Debian 13 rootfs on UFS, USB NCM gadget, display
+ * (90 Hz), touch, Wi-Fi, GPU and UI stack were measured on one unit on
+ * 2026-12-20 (kernel 7.3.9-g626df16b475b); battery/charging is partial and
+ * HEAD battery/Bluetooth changes await device verification (see
+ * Documentation/cph2207/STATUS.md).  The original selected DTB 12 and
+ * DTBO 26 identify the USB controller, PHYs, RPMh rails and memory
  * reservations; see issues #8 and #9.  Neither the upstream MTP board nor
  * the OnePlus tree describes this OPPO board.
  */
@@ -11,6 +15,8 @@
 /dts-v1/;
 
 #include <dt-bindings/arm/qcom,ids.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include "sm8250.dtsi"
 #include "pm8150.dtsi"
 #include "pm8150b.dtsi"
@@ -41,10 +47,145 @@
 	qcom,msm-id = <QCOM_ID_SM8250 0x20001>;
 	qcom,board-id = <0x0 0x0>;
 
+	/*
+	 * Stock DTB 12 reserves cont_splash_region@9c000000 (35 MiB);
+	 * DTBO 26 specifies 1080x2400 for AMB655XL08.  No dispcc/mdss
+	 * clocks are referenced while DSI/DPU remain disabled.
+	 */
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer0: framebuffer@9c000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x9c000000 0x0 0x2300000>;
+			width = <1080>;
+			height = <2400>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+
 	/* The stock DT leaves RAM size for the bootloader to supply. */
 	memory@80000000 {
 		device_type = "memory";
 		reg = <0x0 0x80000000 0x0 0x0>;
+	};
+
+	battery: battery {
+		compatible = "simple-battery";
+		/*
+		 * 2S dual-cell pack (2x 2225 mAh; bq28z610-0 reports
+		 * charge_full_design = 2225000 uAh, MP2650 REG07h BAT_NUM = 0).
+		 * voltage-min-design-microvolt uses the documented 2S MP2650
+		 * REG07h precharge threshold (6.8 V = 3.4 V/cell).
+		 * energy-full-design-microwatt-hours assumes nominal voltage
+		 * is the midpoint between REG07h (6.8 V) and REG04h VBATT_REG
+		 * (4.3625 V/cell * 2 = 8.725 V): 7.7625 V * 2.225 Ah =
+		 * 17271562.5 uWh, rounded to nearest mWh (17272000 uWh).
+		 * Exact pack datasheet values are not in this repository.
+		 */
+		voltage-min-design-microvolt = <6800000>;
+		energy-full-design-microwatt-hours = <17272000>;
+		charge-full-design-microamp-hours = <2225000>;
+	};
+
+	gpio_keys: gpio-keys {
+		compatible = "gpio-keys";
+		label = "Volume keys";
+		autorepeat;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&volume_up_gpio &volume_down_gpio>;
+
+		key-vol-up {
+			label = "Volume Up";
+			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+			linux,can-disable;
+			wakeup-source;
+		};
+
+		key-vol-down {
+			label = "Volume Down";
+			gpios = <&pm8150_gpios 7 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			debounce-interval = <15>;
+			linux,can-disable;
+			wakeup-source;
+		};
+	};
+
+	qca6390_pmu: qca6390-pmu {
+		compatible = "qcom,qca6390-pmu";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&bt_en_default &wlan_en_default>;
+		pinctrl-1 = <&bt_en_suspend &wlan_en_suspend>;
+		vddaon-supply = <&vreg_s6a_0p95>;
+		/* CPH2207 has no pm8009 (smpf2); DTB 12 / DTBO 26 use pm8150_s6. */
+		vddpmu-supply = <&vreg_s6a_0p95>;
+		vddrfa0p95-supply = <&vreg_s6a_0p95>;
+		vddrfa1p3-supply = <&vreg_s8c_1p3>;
+		vddrfa1p9-supply = <&vreg_s5a_1p9>;
+		vddpcie1p3-supply = <&vreg_s8c_1p3>;
+		vddpcie1p9-supply = <&vreg_s5a_1p9>;
+		vddio-supply = <&vreg_s4a_1p8>;
+		wlan-enable-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
+		bt-enable-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+
+		regulators {
+			vreg_pmu_rfa_cmn: ldo0 {
+				regulator-name = "vreg_pmu_rfa_cmn";
+			};
+
+			vreg_pmu_aon_0p59: ldo1 {
+				regulator-name = "vreg_pmu_aon_0p59";
+			};
+
+			vreg_pmu_wlcx_0p8: ldo2 {
+				regulator-name = "vreg_pmu_wlcx_0p8";
+			};
+
+			vreg_pmu_wlmx_0p85: ldo3 {
+				regulator-name = "vreg_pmu_wlmx_0p85";
+			};
+
+			vreg_pmu_btcmx_0p85: ldo4 {
+				regulator-name = "vreg_pmu_btcmx_0p85";
+			};
+
+			vreg_pmu_rfa_0p8: ldo5 {
+				regulator-name = "vreg_pmu_rfa_0p8";
+			};
+
+			vreg_pmu_rfa_1p2: ldo6 {
+				regulator-name = "vreg_pmu_rfa_1p2";
+			};
+
+			vreg_pmu_rfa_1p7: ldo7 {
+				regulator-name = "vreg_pmu_rfa_1p7";
+			};
+
+			vreg_pmu_pcie_0p9: ldo8 {
+				regulator-name = "vreg_pmu_pcie_0p9";
+			};
+
+			vreg_pmu_pcie_1p8: ldo9 {
+				regulator-name = "vreg_pmu_pcie_1p8";
+			};
+		};
+	};
+
+	vreg_s4a_1p8: vreg-s4a-1p8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_s4a_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-allow-set-load;
+		regulator-always-on;
+		regulator-boot-on;
 	};
 
 	reserved-memory {
@@ -142,6 +283,7 @@
 			console-size = <0x40000>;
 			ftrace-size = <0x40000>;
 			pmsg-size = <0x200000>;
+			no-map;
 		};
 	};
 };
@@ -165,6 +307,22 @@
 		compatible = "qcom,pm8150-rpmh-regulators";
 		qcom,pmic-id = "a";
 
+		/* DTB 12 regulator-pm8150-s5 (1.824-2.04 V); QCA6390 vddrfa/pcie1p9. */
+		vreg_s5a_1p9: smps5 {
+			regulator-name = "pm8150_s5";
+			regulator-min-microvolt = <1904000>;
+			regulator-max-microvolt = <2000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* DTB 12 regulator-pm8150-s6 (0.6-1.128 V); QCA6390 vddaon. */
+		vreg_s6a_0p95: smps6 {
+			regulator-name = "pm8150_s6";
+			regulator-min-microvolt = <920000>;
+			regulator-max-microvolt = <1128000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
 		vreg_l2a_3p072: ldo2 {
 			regulator-name = "pm8150_l2";
 			regulator-min-microvolt = <3072000>;
@@ -177,12 +335,482 @@
 			regulator-max-microvolt = <880000>;
 		};
 
+		/* DTB 12 regulator-pm8150-l6 (1.2 V); DTBO 26 frag@62 UFS vccq. */
+		vreg_l6a_1p2: ldo6 {
+			regulator-name = "pm8150_l6";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* DTB 12 regulator-pm8150-l9 (0x124f80); mdss_dsi_ctrl0 vdda-1p2. */
+		vreg_l9a_1p2: ldo9 {
+			regulator-name = "pm8150_l9";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+		};
+
 		vreg_l12a_1p8: ldo12 {
 			regulator-name = "pm8150_l12";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
 		};
+
+		/* DTB 12 regulator-pm8150-l13 (0x2de600); DTBO 26 frag@41 DVT vci. */
+		vreg_l13a_3p008: ldo13 {
+			regulator-name = "pm8150_l13";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+		};
+
+		/* DTB 12 regulator-pm8150-l14 (init 0x1b7740); DTBO 26 vddio. */
+		vreg_l14a_1p8: ldo14 {
+			regulator-name = "pm8150_l14";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		/* DTB 12 regulator-pm8150-l17 (2.496-3.008 V); DTBO 26 frag@62 UFS vcc. */
+		vreg_l17a_3p0: ldo17 {
+			regulator-name = "pm8150_l17";
+			regulator-min-microvolt = <2856000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+		};
 	};
+
+	regulators-1 {
+		compatible = "qcom,pm8150l-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		/* DTB 12 regulator-pm8150a-s8 (1.2-1.4 V); QCA6390 vddrfa/pcie1p3. */
+		vreg_s8c_1p3: smps8 {
+			regulator-name = "pm8150a_s8";
+			regulator-min-microvolt = <1352000>;
+			regulator-max-microvolt = <1352000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* DTB 12 regulator-pm8150a-l1 (1.8 V); DTBO 26 frag@64 touch vcc_1v8. */
+		vreg_l1c_1p8: ldo1 {
+			regulator-name = "pm8150a_l1";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		/* DTB 12 regulator-pm8150a-l2 (init 0x111700); DTBO 26 vout. */
+		vreg_l2c_1p12: ldo2 {
+			regulator-name = "pm8150a_l2";
+			regulator-min-microvolt = <1120000>;
+			regulator-max-microvolt = <1120000>;
+		};
+
+		/* DTB 12 regulator-pm8150a-l11 (init 0x2dc6c0); DTBO 26 EVT vdd. */
+		vreg_l11c_3p0: ldo11 {
+			regulator-name = "pm8150a_l11";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+	};
+};
+
+&gmu {
+	status = "okay";
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&gpi_dma1 {
+	status = "okay";
+};
+
+&gpi_dma2 {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		firmware-name = "qcom/sm8250/oppo/cph2207/a650_zap.mdt";
+	};
+};
+
+&i2c5 {
+	/*
+	 * DTBO 26 frag@73: MP2650 dual-cell charger @ 0x5c (400 kHz).
+	 * Bind strictly read-only telemetry driver (no register writes;
+	 * REG14h fault intentionally skipped as latched/clear-on-read).
+	 */
+	clock-frequency = <400000>;
+	status = "okay";
+
+	charger@5c {
+		compatible = "mps,mp2650";
+		reg = <0x5c>;
+		/*
+		 * One-way pairing only: power_supply_check_supplies() defers
+		 * probe until all power-supplies phandles register, so a
+		 * reverse phandle on fuel-gauge@55 would deadlock both drivers
+		 * (and defer built-in bq28z610 on the mp2650 module).
+		 */
+		power-supplies = <&fuel_gauge>;
+	};
+};
+
+&i2c13 {
+	/*
+	 * DTBO 26 frag@64: S6SY792 @ 0x48 (IRQ gpio39, active-low reset gpio38,
+	 * vcc_1v8=L1C, vdd_dvt_2v8=L13A on DVT).  Enable vdd (1.8 V) before
+	 * avdd (3.008 V) to match vendor power sequencing.  Removing TLMM's
+	 * default pull-down on gpio39 via ts_int_default lets S6SY792 boot
+	 * cleanly into application mode (0x20, devid=0x3792, 1080x2400).
+	 */
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@48 {
+		compatible = "samsung,s6sy792";
+		reg = <0x48>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <39 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&vreg_l1c_1p8>;
+		avdd-supply = <&vreg_l13a_3p008>;
+		/*
+		 * DTBO 26 frag@64: touchpanel,panel-coords = <5400 12000>;
+		 * S6SY792 firmware reports 5x sub-pixel coordinates (0..5399 x
+		 * 0..11999) despite register 0x23 advertising 1080x2400.
+		 */
+		touchscreen-size-x = <5400>;
+		touchscreen-size-y = <12000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_int_default &ts_reset_default>;
+	};
+};
+
+&i2c16 {
+	/*
+	 * DTBO 26 frag@74: BQ28Z610 fuel gauge @ 0x55 (100 kHz;
+	 * bq27541-battery with qcom,batt_bq28z610).  PM8150B internal FG
+	 * (0x4000) is disabled in stock DTBO 26 (qcom,external_gauge).
+	 * DA9313 @ 0x68 and RK826 @ 0x0a share this bus (no upstream drivers).
+	 */
+	clock-frequency = <100000>;
+	status = "okay";
+
+	fuel_gauge: fuel-gauge@55 {
+		compatible = "ti,bq28z610";
+		reg = <0x55>;
+		monitored-battery = <&battery>;
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	/* DTB 12 qcom,mdss_dsi_ctrl0@ae94000: vdda-1p2-supply = <0x68> (L9A). */
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	display_panel: panel@0 {
+		/* DTBO 26 frag@38/39: AMB655XL08 (binding draft, unverified). */
+		compatible = "oppo,amb655xl08";
+		reg = <0>;
+
+		/* DTBO 26 frag@38/39: qcom,mdss-pan-physical-{width,height}. */
+		width-mm = <68>;
+		height-mm = <152>;
+
+		/* DTBO 26: reset-gpio <&tlmm 0x4b 0>, reset-seq <1 10 0 10 1 10>. */
+		reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;
+		vddio-supply = <&vreg_l14a_1p8>;
+		/*
+		 * EVT (frag@38) uses vdd=L11C (3.0 V); DVT (frag@39) replaces
+		 * vdd with vci=L13A (3.008 V).  Measured 2026-12-20 on CPH2207
+		 * (prj_version=20828): L11C timed out on DCS 0xea/0x51 and
+		 * enc35 frame done; L13A returned 0xea=0x00, 0xee=0x00,
+		 * 0x0a=0x9c with zero DPU errors and working 0x51/0x52 backlight.
+		 */
+		vdd-supply = <&vreg_l13a_3p008>;
+		vout-supply = <&vreg_l2c_1p12>;
+		pinctrl-0 = <&panel_reset_default &panel_vout_default
+			     &panel_avdd_default &panel_vsync>;
+		pinctrl-1 = <&panel_reset_suspend &panel_vout_suspend &panel_vsync>;
+		pinctrl-names = "default", "sleep";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	/* DTBO 26 frag@38/39: qcom,mdss-dsi-lane-map = "lane_map_0123". */
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	/* DTB 12 qcom,mdss_dsi_phy0@ae94400: vdda-0p9-supply = <0x67> (L5A). */
+	vdds-supply = <&vreg_l5a_0p88>;
+	status = "okay";
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&pcie0_phy {
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+};
+
+&pcieport0 {
+	wifi@0 {
+		compatible = "pci17cb,1101";
+		reg = <0x10000 0x0 0x0 0x0 0x0>;
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
+		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
+	};
+};
+
+&tlmm {
+	/* DTB 12 bt_en_sleep / DTBO 26 frag@65 bt-reset-gpio (gpio21). */
+	bt_en_default: bt-default-state {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-pull-up;
+		output-low;
+	};
+
+	bt_en_suspend: bt-suspend-state {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	/* DTB 12 cnss_wlan_en_active / DTBO 26 frag@65 wl-reset-gpio (gpio20). */
+	wlan_en_default: wlan-default-state {
+		pins = "gpio20";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-pull-up;
+		output-low;
+	};
+
+	wlan_en_suspend: wlan-suspend-state {
+		pins = "gpio20";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	/*
+	 * DTBO 26 frag@40: display_panel_avdd_default (gpio61, output-high).
+	 * UNVERIFIED: frag@41 display_gpio_regulator@1 (5.5 V, boot-on) has
+	 * no gpio property; confirm on hardware whether gpio61 enables AVDD.
+	 */
+	panel_avdd_default: panel-avdd-default-state {
+		pins = "gpio61";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	/* DTB 12 pmx_sde/sde_dsi_active (gpio75, drv 8, bias-disable). */
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	/* DTB 12 pmx_sde/sde_dsi_suspend (gpio75, drv 2, bias-pull-down). */
+	panel_reset_suspend: panel-reset-suspend-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	/*
+	 * DTB 12 pmx_sde/panel_vout_active (gpio8, drv 8, bias-disable).
+	 * UNVERIFIED: output-high follows sm8250-oneplus-common.dtsi (absent
+	 * from stock dtb12 panel_vout_active; DTBO 26 sets panel-vout-gpio=8).
+	 */
+	panel_vout_default: panel-vout-default-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	/* DTB 12 pmx_sde/panel_vout_suspend (gpio8, drv 2, bias-pull-down). */
+	panel_vout_suspend: panel-vout-suspend-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	/* DTB 12 pmx_sde_te/sde_te_{active,suspend} (gpio66, mdp_vsync). */
+	panel_vsync: panel-vsync-state {
+		pins = "gpio66";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	/* DTB 12 pmx_ts_int_active_oplus (gpio39, drv 2, bias-disable). */
+	ts_int_default: ts-int-default-state {
+		pins = "gpio39";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* DTB 12 pmx_ts_reset_active_oplus (gpio38, drv 2, bias-disable). */
+	ts_reset_default: ts-reset-default-state {
+		pins = "gpio38";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&pm8150b_charger {
+	/*
+	 * CPH2207 uses a 2S battery charged by MP2650 (i2c5@0x5c) with
+	 * PM8150B CHARGING_ENABLE_CMD=0 at boot (dtbo26: qcom,chg_ctrl_by_vooc,
+	 * qcom,external_gauge, qcom,vbatt_num=<2>).  Expose USB-in telemetry
+	 * (online/usb_type/voltage/current) without writing charger registers.
+	 */
+	qcom,monitor-only;
+	status = "okay";
+};
+
+&pm8150_gpios {
+	/* DTBO 26: key_vol_up/down_default (gpio6/7, power-source 1, pull-up). */
+	volume_up_gpio: volume-up-default-state {
+		pins = "gpio6";
+		function = "normal";
+		power-source = <1>;
+		input-enable;
+		bias-pull-up;
+	};
+
+	volume_down_gpio: volume-down-default-state {
+		pins = "gpio7";
+		function = "normal";
+		power-source = <1>;
+		input-enable;
+		bias-pull-up;
+	};
+};
+
+&pon {
+	mode-bootloader = <0x2>;
+	mode-recovery = <0x1>;
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&qupv3_id_1 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&tlmm {
+	/* Without reserving these TZ-protected QUP pins, probing tlmm resets the SoC. */
+	gpio-reserved-ranges = <28 4>, <40 4>;
+};
+
+&uart6 {
+	/*
+	 * QCA6390 Bluetooth HCI UART (stock DTB 12 qupv3_se6_4uart_pins,
+	 * gpio16-19 via sm8250.dtsi qup_uart6_default).  bt-enable-gpios
+	 * (tlmm 21) stays solely on qca6390_pmu per qcom,qca6390-bt.yaml
+	 * and pwrseq-qcom-wcn.
+	 */
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,qca6390-bt";
+
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+	};
+};
+
+&ufs_mem_hc {
+	/*
+	 * Measured 2026-12-20 on CPH2207: leaving interconnects on ufshc caused
+	 * 3/3 immediate 13 s hard resets on 7.3.9-g03e7c126e8fe (even with
+	 * panic=30); later in the same session, both paths individually and
+	 * together at MODE_MAX (7643136/819200) and the same earlier image
+	 * booted cleanly (462.9 MB/s read).  Keep interconnects deleted as a
+	 * safe default until cold-boot root cause is reproduced and proven.
+	 */
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+
+	/* DTB 12 ufshc@1d84000, DTBO 26 frag@62 (0xc3500 = 800000 uA). */
+	vcc-supply = <&vreg_l17a_3p0>;
+	vcc-max-microamp = <800000>;
+	vccq-supply = <&vreg_l6a_1p2>;
+	vccq-max-microamp = <800000>;
+	vccq2-supply = <&vreg_s4a_1p8>;
+	vccq2-max-microamp = <800000>;
+
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	/* DTBO 26 frag@61 (L5A 0.88 V, L9A 1.2 V). */
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+
+	status = "okay";
 };
 
 /*
@@ -216,7 +844,7 @@
  * by L2.  The extcon TLMM specifier includes 0x5b, but translation and
  * the board's Type-C role path are not yet proven; do not guess either.
  *
- * UFS is present in the stock tree, but is deliberately left disabled:
- * the first USB-SSH initramfs runs entirely in RAM.  Display, camera,
- * audio, UFS, USB3 and auxiliary processors remain unverified.
+ * UFS is enabled above for dedicated Debian rootfs storage on userdata.
+ * Display (simpledrm), camera, audio, USB3 and auxiliary processors remain
+ * unverified or pending separate bring-up issues.
  */
