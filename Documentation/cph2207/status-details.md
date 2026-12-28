@@ -2512,6 +2512,70 @@ MACs/SSIDs/BSSIDs/pairing data/serials.
   physical USB host link; `usb0` is currently `NO-CARRIER`).
 - Display/panel state changes remain untouched (see `2026-12-28 #28`).
 
+### 2026-12-28 — Refreshed soak and origin sync (`2026-12-28T05:42:55Z`)
+
+Unprivileged read-only refresh (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+service restart, no device-state change, no panel-visual observation, touch
+stays closed, and no MACs/SSIDs/BSSIDs/serials/credentials/pairing data) on
+`CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b`
+(`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`).
+
+- **Measured timestamp (`date -u +%Y-%m-%dT%H:%M:%SZ`)**:
+  `2026-12-28T05:42:55Z`.
+- **`/proc/uptime`**: `640817.40 5058317.50` (`7d10h00m17s` exact integer
+  duration from `640817.40` s; `uptime -s`: `2026-12-20 19:42:38`,
+  `uptime -p`: `up 1 week, 10 hours, 0 minutes`).
+- **`/proc/sys/kernel/random/boot_id`**:
+  `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (unchanged since `2026-12-20 19:42`).
+- **Branch / origin sync (at `2026-12-28T05:42:55Z`, prior to this doc commit)**:
+  `mb014-bringup` is in sync with `origin/mb014-bringup` at
+  `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (`git rev-parse HEAD`,
+  `git rev-parse origin/mb014-bringup`, and
+  `git ls-remote origin refs/heads/mb014-bringup` all returned
+  `38b3f312351c0ee682d7b86d5345cd57fd3a563c`;
+  `git rev-list --left-right --count HEAD...@{u}` returned `0` / `0` (ahead `0`,
+  behind `0`);
+  `git status --porcelain` had `0` lines).
+- **Re-verified runtime & gate state (read-only)**:
+  - `/proc/1/comm`: `systemd`; `/etc/os-release`: `Debian GNU/Linux 13 (trixie)`
+    (`DEBIAN_VERSION_FULL=13.8`); root mount
+    `/dev/sda11 ext4 rw,noatime,errors=remount-ro,stripe=128`.
+  - `systemctl is-system-running`: `running`;
+    `systemctl --failed --no-legend`: `0` lines.
+  - `systemctl is-active`: `omnipha-ui.service`, `seatd.service`,
+    `NetworkManager.service`, `systemd-journald.service` all `active`.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate remains active; no panel-visual claim).
+  - `loginctl show-session 45`: `Id=45`, `Name=user`, `Type=unspecified`,
+    `Active=yes`, `State=active`, `LockedHint=no`.
+  - Lock-screen removal intact: `deck` PID `489` running
+    `/usr/libexec/deck --unlocked` and
+    `/usr/share/glib-2.0/schemas/99_cph2207-nolock.gschema.override` keeps
+    `lock-enabled=false`, `idle-activation-enabled=false`,
+    `disable-lock-screen=true`, `idle-delay=uint32 0`, and
+    `require-unlock=false`.
+  - `usb0` (`ip -br addr show usb0` IPv4 / `ip -o link show usb0` /
+    `ip route show dev usb0`): `172.16.42.1/24`, `NO-CARRIER`, `state DOWN`;
+    routes `default via 172.16.42.2 metric 1000 linkdown` and
+    `172.16.42.0/24 proto kernel scope link src 172.16.42.1 linkdown`;
+    `/sys/class/udc/a600000.usb/state`: `default`;
+    `/sys/module/usb_f_ncm` and `/sys/module/libcomposite` present.
+- **`#23` acceptance status (unchanged met/not-met split)**:
+  - **Met — rootfs-as-PID-1**: Debian 13 (`trixie`) ext4 rootfs on
+    `/dev/sda11`, PID 1 `systemd`, `is-system-running=running`, `0` failed
+    units, core services `active`, refreshed single-boot soak `7d10h00m17s`
+    (`640817.40` s) on unchanged `boot_id`
+    `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`.
+  - **Met — gadget address present**: `usb0` retains `172.16.42.1/24`,
+    `usb_f_ncm`/`libcomposite` are loaded, and the USB data/rescue route
+    `default via 172.16.42.2 metric 1000 linkdown` is intact (live SSH over
+    `usb0` requires a USB link).
+  - **NOT met — `apt` over the NCM route**: not met / not measured — `usb0` is
+    `172.16.42.1/24`, `NO-CARRIER`, `state DOWN` (UDC `state=default`).
+  - System/kernel/root-service journal inspection, `dmesg`, real
+    `apt-get upgrade`, and physical USB-C cable replug remain gated/unmeasured.
+
 ## 2026-12-28 #29 — CPH2207 audio path in board DTS (host-only, device-unverified)
 
 Host-only DTS, defconfig, and schema-validation work on branch `mb014-bringup`
@@ -2659,3 +2723,51 @@ Recorded read-only on `CPH2207EEA` (unit `mb014`), kernel
 - **Panel gate:** `#28` blanked-panel gate remains active (`card1-DSI-1`
   `disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, caused by
   `mb014-screen-blank.service`; root-gated unblank pending).
+
+### 2026-12-28 — Publication and PR #27 verification (`38b3f312351c`)
+
+Unprivileged read-only check (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+device-state change, no panel-visual observation, touch stays closed) at
+`2026-12-28T05:42:55Z` on `CPH2207EEA` (unit `mb014`), kernel
+`7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`:
+
+- **Published commit**: `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (`arm64: dts:
+  qcom: sm8250-oppo-cph2207: add audio path and AK4375 config`) was in sync with
+  remote prior to this documentation commit:
+  - `git rev-parse HEAD`: `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git rev-parse origin/mb014-bringup`:
+    `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git ls-remote origin refs/heads/mb014-bringup`:
+    `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git rev-list --left-right --count HEAD...@{u}`: `0` / `0` (ahead `0`,
+    behind `0`);
+    `git status --porcelain`: `0` lines.
+- **PR #27 state (`gh pr view 27`)**:
+  - `state`: `OPEN`, `baseRefName`: `main`, `headRefName`: `mb014-bringup`
+  - `headRefOid`: `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (matches HEAD and
+    `origin/mb014-bringup`)
+  - Diff stats: `changedFiles`: `24`, `additions`: `4902`, `deletions`: `188`
+  - Merge metadata: `mergeable`: `MERGEABLE`, `mergeStateStatus`: `CLEAN`,
+    `isDraft`: `false`
+  - Audio row present in PR #27 body:
+    ``| audio | `DTS-present / device-unverified` (`host-only`) | ... |``
+    (referencing `#29`, `38b3f312351c`, `status-details.md` `2026-12-28 #29`,
+    absent `adsp.mbn`, `--- no soundcards ---`, `#28` blanked-panel gate, and
+    disabled codec/amp/backend nodes).
+- **CI / merge guard (`gh pr checks 27`)**: exited `1` with
+  `no checks reported on the 'mb014-bringup' branch` (no checks configured).
+  Because no automated checks exist on the branch, the
+  `**Do not merge automatically**` instruction in the PR #27 body stands as the
+  only merge guard.
+- **Device-unverified scope re-checked live (`2026-12-28T05:42:55Z`)**:
+  - `/lib/firmware/qcom/sm8250/oppo/cph2207/`: only `a650_zap.b00` (`148` B),
+    `a650_zap.b01` (`6712` B), `a650_zap.b02` (`1676` B), and `a650_zap.mdt`
+    (`6860` B); no `adsp.mbn`.
+  - `/lib/firmware/qca`: absent.
+  - `/proc/asound/cards`: `--- no soundcards ---`.
+  - `/dev/snd`: `timer` only.
+  - `/sys/class/remoteproc`: empty.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate unchanged; no panel-visual observation claimed).
+  - ADSP remains firmware-gated; no device-side audio claim is made.

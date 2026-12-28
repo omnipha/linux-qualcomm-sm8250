@@ -13,7 +13,7 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`, soak `7d08h` as of `2026-12-28T03:39Z`, no reboot; acceptance re-measured `2026-12-23T01:39Z`), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
+Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`, soak `7d10h00m17s` (`640817.40` s, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`) as of `2026-12-28T05:42:55Z`, no reboot; acceptance re-measured `2026-12-23T01:39Z`), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
 
 `2026-12-28`: staging was measured unprivileged at `01:13Z-01:16Z` on kernel `7.3.9-g626df16b475b` (unit `mb014`, `CPH2207EEA`) with no reboot (see [bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), `e73e0e87a334`).
 
