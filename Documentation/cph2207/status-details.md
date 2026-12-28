@@ -2771,3 +2771,49 @@ device-state change, no panel-visual observation, touch stays closed) at
   - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
     gate unchanged; no panel-visual observation claimed).
   - ADSP remains firmware-gated; no device-side audio claim is made.
+
+### 2026-12-28 — Post-push PR #27 state (966dadecaabc)
+
+Unprivileged read-only check (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+device-state change, no panel-visual observation, touch stays closed) on
+`CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b`, unchanged
+`boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (no new soak duration or
+timestamp recorded). The preceding
+`### 2026-12-28 — Publication and PR #27 verification (38b3f312351c)`
+subsection is retained unchanged as the pre-push record.
+
+- **Published commit (prior to this documentation commit)**:
+  `966dadecaabc17d116378f119a1f2352c2c9c324` (`docs: cph2207: record #29 PR #27
+  publication and #23 7d10h soak refresh`):
+  - `git rev-parse HEAD`: `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git rev-parse origin/mb014-bringup`:
+    `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git ls-remote origin refs/heads/mb014-bringup`:
+    `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git rev-list --left-right --count HEAD...@{u}`: `0` / `0` (ahead `0`,
+    behind `0`); `git status --porcelain`: `0` lines.
+- **PR #27 state (`gh pr view 27`)**:
+  - `state`: `OPEN`, `baseRefName`: `main`, `headRefName`: `mb014-bringup`
+  - `headRefOid`: `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - Diff stats: `additions`: `5014`, `deletions`: `188`, `changedFiles`: `24`,
+    `commits`: `62`
+  - Merge metadata: `mergeable`: `MERGEABLE`, `mergeStateStatus`: `CLEAN`,
+    `isDraft`: `false`, `updatedAt`: `2026-12-28T06:13:34Z`
+  - Body tracking line: ``tracking `mb014-bringup` (`966dadecaabc`) against `main` (`5d069c442e87`, 62 commits, 24 files, +5014/-188).``
+- **CI / merge guard (`gh pr checks 27`)**: exited `1` (`rc=1`) with
+  `no checks reported on the 'mb014-bringup' branch`. Because no checks are
+  reported on `mb014-bringup`, the `**Do not merge automatically**` body line
+  is the only merge guard.
+- **Device-unverified scope re-checked read-only (no device-side audio
+  claim)**:
+  - `/lib/firmware/qcom/sm8250/oppo/cph2207/`: only `a650_zap.b00` (`148` B),
+    `a650_zap.b01` (`6712` B), `a650_zap.b02` (`1676` B), and `a650_zap.mdt`
+    (`6860` B); no `adsp.mbn`.
+  - `/lib/firmware/qca`: absent.
+  - `/proc/asound/cards`: `--- no soundcards ---`.
+  - `/dev/snd`: `timer` only.
+  - `/sys/class/remoteproc`: empty.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate unchanged; no panel-visual observation claimed).
+  - ADSP remains firmware-gated; no device-side audio claim is made.
