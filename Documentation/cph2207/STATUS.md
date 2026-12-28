@@ -51,6 +51,12 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 |---|---|---|---|
 | 🟡 | Battery, charging | `bq28z610-0` (`i2c16@0x55`), full `mp2650` driver (`mp2650-charger`, `i2c5@0x5c`, read-only probe; device verification pending), `mps,mp2650.yaml` binding landed, `battery` 2S design node & one-way `power-supplies` pairing done (device verification pending), read-only `pm8150b-charger` (`qcom,monitor-only`); `da9313@0x68` audited; `upower` + `deck` icon & `%` label live (`#25`); HEAD battery stack built (device verification pending); bindings validated (dtschema) | Wall-charger swap, `deck` `PENDING_CHARGE` (audited binary staged, root install pending), `mp2650`/DT device verification; acceptance paths ([Documentation/cph2207/battery-acceptance-paths.md](battery-acceptance-paths.md), `a95ef196e83e`): `/sys/class/power_supply/battery` and `/sys/class/power_supply/usb` absent on this unit, real nodes are `bq28z610-0`, `mp2650-charger`, `pm8150b-charger` |
 
+## 🔊 Audio
+
+| | Area | State | Open |
+|---|---|---|---|
+| ⚪ | Audio | DTS-present / device-unverified (`#29`, host-only): `&adsp` (`qcom/sm8250/oppo/cph2207/adsp.mbn`, `memory-region = <&adsp_mem>` at `0x91b00000`), `&i2c15` (`i2c@884000`), `&wsamacro`/`&rxmacro`/`&txmacro`, `&swr0`/`&swr1`/`&swr2`, and `&sound` (`qcom,sm8250-sndcard`, `OPPO-Find-X3-Neo-CPH2207`, `mm1`-`mm3` frontend links) enabled; `CONFIG_SND_SOC_AK4375=m` set (`CONFIG_QCOM_Q6V5_PAS=m` verified sufficient, `CONFIG_QCOM_Q6V5_ADSP` unset); `CHECK_DTBS=y` / `dt-validate` `0` findings ([status-details.md](status-details.md), `2026-12-28 #29`) | **Device-unverified / firmware-gated:** `adsp.mbn` absent from `/lib/firmware/qcom/sm8250/oppo/cph2207/` (ADSP cannot start); `#28` blanked-panel gate active (`card1-DSI-1` `disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, root-gated unblank pending); codec/amp children (`ak4375@10`, `tfa98xx@34`/`@35`, `fsa4480@42`, `wsa881x` x2, `wcd_rx`/`wcd_tx`, `wcd938x`) and backend `*-dai-link` nodes stay `disabled` pending stock `dtb12`/`dtbo26` GPIOs, supplies, port mappings, and `ak4376` driver support (`ak4375.c` rejects `DEVICEID_AK4376A`) |
+
 ## ⚪ Not measured
 
-Modem, GNSS, NFC, sensors, audio, cameras.
+Modem, GNSS, NFC, sensors, cameras.

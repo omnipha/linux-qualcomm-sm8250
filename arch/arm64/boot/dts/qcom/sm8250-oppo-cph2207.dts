@@ -17,6 +17,8 @@
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
 #include "sm8250.dtsi"
 #include "pm8150.dtsi"
 #include "pm8150b.dtsi"
@@ -188,6 +190,25 @@
 		regulator-boot-on;
 	};
 
+	/*
+	 * Stock dtbo26 lists wcd938x-codec with RX/TX SoundWire slaves, but
+	 * Documentation/cph2207/status-details.md does not record reset-gpios,
+	 * silicon variant (wcd9380 vs wcd9385), micbias voltages,
+	 * vdd-mic-bias-supply (no vreg_bob declared on CPH2207), MBHC
+	 * thresholds, or SoundWire port mappings.  Keep disabled instead of
+	 * copying MTP/OnePlus values (e.g. tlmm 32 or micbias2).
+	 */
+	wcd938x: audio-codec {
+		compatible = "qcom,wcd9380-codec";
+		vdd-buck-supply = <&vreg_s4a_1p8>;
+		vdd-rxtx-supply = <&vreg_s4a_1p8>;
+		vdd-io-supply = <&vreg_s4a_1p8>;
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+		#sound-dai-cells = <1>;
+		status = "disabled";
+	};
+
 	reserved-memory {
 		/* Physical intervals from the selected original DTB. */
 		removed_mem: memory@80b00000 {
@@ -299,6 +320,19 @@
 	alignment = <0x0 0x400000>;
 	size = <0x0 0xc00000>;
 	status = "disabled";
+};
+
+/*
+ * Firmware gate: qcom/sm8250/oppo/cph2207/adsp.mbn is absent from
+ * /lib/firmware/qcom/sm8250/oppo/cph2207/ on mb014 (only a650_zap.* is
+ * staged there); ADSP cannot start until root firmware staging happens.
+ * /delete-node/ &adsp_mem; above and local adsp_mem: memory@91b00000 remain
+ * consistent and resolve memory-region below to 0x91b00000.
+ */
+&adsp {
+	firmware-name = "qcom/sm8250/oppo/cph2207/adsp.mbn";
+	memory-region = <&adsp_mem>;
+	status = "okay";
 };
 
 &apps_rsc {
@@ -494,6 +528,68 @@
 		touchscreen-size-y = <12000>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_default &ts_reset_default>;
+	};
+};
+
+&i2c15 {
+	/*
+	 * Stock DTB 12 i2c@884000 (pins gpio44/gpio45 via sm8250.dtsi
+	 * qup_i2c15_default, outside gpio-reserved-ranges) lists fsa4480@42,
+	 * tfa98xx@35, tfa98xx@34 (vdd = pm8150_s4 1.8 V -> vreg_s4a_1p8),
+	 * and ak4376@10 (pdn = gpio140).  All four child nodes stay disabled
+	 * where board-specific details required by their bindings or drivers
+	 * are not yet verified from stock dtb12/dtbo26.
+	 */
+	status = "okay";
+
+	/*
+	 * Stock dtb12 lists ak4376@10 with pdn=gpio140; no asahi-kasei,ak4376
+	 * binding or driver exists, and sound/soc/codecs/ak4375.c rejects
+	 * DEVICEID_AK4376A with -EINVAL.  asahi-kasei,ak4375.yaml also
+	 * requires avdd-supply and tvdd-supply (not recorded in
+	 * status-details.md); pdn-gpios active polarity is unverified.
+	 */
+	ak4375: audio-codec@10 {
+		compatible = "asahi-kasei,ak4375";
+		reg = <0x10>;
+		pdn-gpios = <&tlmm 140 GPIO_ACTIVE_HIGH>;
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
+	/*
+	 * nxp,tfa987x.yaml uses vddd-supply (not vdd-supply) and sets
+	 * additionalProperties: false (omit sound-channel).  Keep disabled:
+	 * silicon revision (tfa9872/73/74 vs other tfa98xx), reset-gpios
+	 * (do not copy OnePlus gpio91/gpio99), speaker position, and
+	 * TDM/MI2S routing are unverified from the recorded dtb12 summary.
+	 */
+	tfa98xx_34: audio-codec@34 {
+		compatible = "nxp,tfa9874";
+		reg = <0x34>;
+		vddd-supply = <&vreg_s4a_1p8>;
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
+	tfa98xx_35: audio-codec@35 {
+		compatible = "nxp,tfa9874";
+		reg = <0x35>;
+		vddd-supply = <&vreg_s4a_1p8>;
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
+	/*
+	 * fcs,fsa4480.yaml requires a port linking to a Type-C controller;
+	 * pm8150b_typec is disabled/unproven on CPH2207 and vcc-supply is not
+	 * recorded.  Do not fabricate an endpoint or copy OnePlus svid
+	 * (disallowed by additionalProperties: false).
+	 */
+	fsa4480: typec-mux@42 {
+		compatible = "fcs,fsa4480";
+		reg = <0x42>;
+		status = "disabled";
 	};
 };
 
@@ -756,9 +852,183 @@
 	status = "okay";
 };
 
+&rxmacro {
+	status = "okay";
+};
+
+&sound {
+	compatible = "qcom,sm8250-sndcard";
+	model = "OPPO-Find-X3-Neo-CPH2207";
+	/*
+	 * audio-routing is deferred until backend codecs are verified and
+	 * enabled (stock dtb12 uses tfa98xx amps, dtbo26 mentions MTP-derived
+	 * wsa881x, and wcd938x/vamacro DMIC wiring is unverified).  Enable
+	 * only the SoC-internal Q6ASM frontend links here; all backend links
+	 * stay disabled until their board-specific GPIOs, supplies, and port
+	 * mappings are confirmed from stock dtb12/dtbo26.
+	 */
+
+	mm1-dai-link {
+		link-name = "MultiMedia1";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+		};
+	};
+
+	mm2-dai-link {
+		link-name = "MultiMedia2";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+		};
+	};
+
+	mm3-dai-link {
+		link-name = "MultiMedia3";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
+		};
+	};
+
+	wcd-playback-dai-link {
+		link-name = "WCD Playback";
+		status = "disabled";
+
+		cpu {
+			sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
+		};
+	};
+
+	wcd-capture-dai-link {
+		link-name = "WCD Capture";
+		status = "disabled";
+
+		cpu {
+			sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
+		};
+	};
+
+	wsa-dai-link {
+		link-name = "WSA Playback";
+		status = "disabled";
+
+		cpu {
+			sound-dai = <&q6afedai WSA_CODEC_DMA_RX_0>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&left_spkr>, <&right_spkr>, <&swr0 0>, <&wsamacro 0>;
+		};
+	};
+
+	va-dai-link {
+		link-name = "VA Capture";
+		status = "disabled";
+
+		cpu {
+			sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&vamacro 0>;
+		};
+	};
+};
+
+&swr0 {
+	status = "okay";
+
+	/*
+	 * status-details.md notes wsa881x entries appear in MTP-derived
+	 * dtbo26 while dtb12 lists tfa98xx@34/@35 amps.  Keep both slaves
+	 * disabled: actual WSA881x population, WSA8810 (sdw10217201000, the
+	 * compatible allowed by qcom,wsa881x.yaml) vs WSA8815
+	 * (sdw10217211000), SoundWire indices, and required powerdown-gpios
+	 * are unverified (do not copy MTP tlmm 26/tlmm 127).
+	 */
+	left_spkr: speaker@0,3 {
+		compatible = "sdw10217201000";
+		reg = <0 3>;
+		#thermal-sensor-cells = <0>;
+		sound-name-prefix = "SpkrLeft";
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
+	right_spkr: speaker@0,4 {
+		compatible = "sdw10217201000";
+		reg = <0 4>;
+		#thermal-sensor-cells = <0>;
+		sound-name-prefix = "SpkrRight";
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+};
+
+&swr1 {
+	status = "okay";
+
+	/*
+	 * qcom,rx-port-mapping and slave enumeration address are omitted/
+	 * unverified from the recorded dtbo26 summary; keep disabled until
+	 * confirmed against stock dtbo26 (do not copy MTP port mappings).
+	 */
+	wcd_rx: wcd9380-rx@0,4 {
+		compatible = "sdw20217010d00";
+		reg = <0 4>;
+		status = "disabled";
+	};
+};
+
+&swr2 {
+	status = "okay";
+
+	/*
+	 * qcom,tx-port-mapping is omitted because MTP (<2 3 4 5>) and OnePlus
+	 * (<2 2 3 4>) differ and CPH2207's dtbo26 mapping is not recorded;
+	 * wcd938x-sdw.c only sets is_tx when qcom,tx-port-mapping is present,
+	 * so keep disabled rather than misclassifying TX as RX.
+	 */
+	wcd_tx: wcd9380-tx@0,3 {
+		compatible = "sdw20217010d00";
+		reg = <0 3>;
+		status = "disabled";
+	};
+};
+
 &tlmm {
 	/* Without reserving these TZ-protected QUP pins, probing tlmm resets the SoC. */
 	gpio-reserved-ranges = <28 4>, <40 4>;
+};
+
+&txmacro {
+	status = "okay";
 };
 
 &uart6 {
@@ -838,6 +1108,10 @@
 	status = "okay";
 };
 
+&wsamacro {
+	status = "okay";
+};
+
 /*
  * Stock DTBO 26: PM8150 GPIO9 is VBUS boost (output low), GPIO10 VBUS
  * detection (input, pull-down), and PM8150B has PD PHY @0x1700 supplied
@@ -845,6 +1119,9 @@
  * the board's Type-C role path are not yet proven; do not guess either.
  *
  * UFS is enabled above for dedicated Debian rootfs storage on userdata.
- * Display (simpledrm), camera, audio, USB3 and auxiliary processors remain
- * unverified or pending separate bring-up issues.
+ * Audio DTS nodes (&adsp, &i2c15, &swr0/1/2, &wsamacro/&rxmacro/&txmacro,
+ * &sound) are present but device-unverified: adsp.mbn is absent and
+ * board-specific codec/amp details stay disabled pending stock dtb12/dtbo26
+ * confirmation.  Display (simpledrm), camera, USB3 and auxiliary processors
+ * remain unverified or pending separate bring-up issues.
  */

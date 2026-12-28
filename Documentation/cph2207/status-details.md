@@ -2511,3 +2511,151 @@ MACs/SSIDs/BSSIDs/pairing data/serials.
 - `apt` over the NCM (`usb0`) route and physical USB-C cable replug (requires
   physical USB host link; `usb0` is currently `NO-CARRIER`).
 - Display/panel state changes remain untouched (see `2026-12-28 #28`).
+
+## 2026-12-28 #29 — CPH2207 audio path in board DTS (host-only, device-unverified)
+
+Host-only DTS, defconfig, and schema-validation work on branch `mb014-bringup`
+(base commit `994850a5ee48`, date `2026-12-28`, unprivileged, no `sudo`, no
+flashing, no `fastboot`, no reboot, no `dmesg`, no service restart, no
+display/audio sysfs writes, no lock-screen or suspend changes, no touch action,
+and no serials/MACs/SSIDs/BSSIDs/pairing data/credentials).
+
+### Pre-change supervisor-measured baseline (`2026-12-28T04:39Z`, issue `#29`)
+
+Recorded read-only on `CPH2207EEA` (unit `mb014`), kernel
+`7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`:
+
+- `/proc/asound/cards`: `--- no soundcards ---`
+- `/dev/snd`: `timer` only
+- `/sys/class/remoteproc`: empty
+- Live DT `remoteproc@17300000`, `soundwire@3250000`/`@3210000`/`@3230000`, and
+  `geniqup@8c0000/i2c@884000`: all `status = "disabled"`
+- Live DT `/soc@0/sound`: present but empty
+
+### DTS changes (`arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`)
+
+- **Enabled (`status = "okay"`):**
+  - `&adsp` (`remoteproc@17300000`):
+    `firmware-name = "qcom/sm8250/oppo/cph2207/adsp.mbn";` and explicit
+    `memory-region = <&adsp_mem>;` (`/delete-node/ &adsp_mem;` and local
+    `adsp_mem: memory@91b00000` kept untouched; verified to resolve to
+    `memory@91b00000`).
+  - `&i2c15` (`i2c@884000`, `qup_i2c15_default` pins `gpio44`/`gpio45`, outside
+    `gpio-reserved-ranges = <28 4>, <40 4>`).
+  - `&wsamacro` (`codec@3240000`), `&rxmacro` (`rxmacro@3200000`), and
+    `&txmacro` (`txmacro@3220000`), required as `iface` clock providers for
+    `swr0`/`swr1`/`swr2`.
+  - `&swr0` (`soundwire@3250000`), `&swr1` (`soundwire@3210000`), and `&swr2`
+    (`soundwire@3230000`).
+  - `&sound` (`qcom,sm8250-sndcard`, `model = "OPPO-Find-X3-Neo-CPH2207"`),
+    with SoC-internal Q6ASM frontend links `mm1-dai-link`, `mm2-dai-link`, and
+    `mm3-dai-link` enabled (`audio-routing` deferred until backend codecs are
+    verified and enabled).
+- **Declared with binding-allowed properties only, kept `status = "disabled"`
+  pending stock `dtb12`/`dtbo26` confirmation:**
+  - `ak4375: audio-codec@10` (`asahi-kasei,ak4375`, `pdn-gpios = <&tlmm 140
+    GPIO_ACTIVE_HIGH>`, `#sound-dai-cells = <0>`): stock `dtb12` lists
+    `ak4376@10` (`pdn=gpio140`); no `asahi-kasei,ak4376` binding/driver exists,
+    `sound/soc/codecs/ak4375.c:559-561` rejects `DEVICEID_AK4376A` with
+    `-EINVAL`, `asahi-kasei,ak4375.yaml` requires `avdd-supply` and
+    `tvdd-supply` (not recorded in `status-details.md`), and `pdn-gpios` active
+    polarity is unverified.
+  - `tfa98xx_34: audio-codec@34` and `tfa98xx_35: audio-codec@35`
+    (`nxp,tfa9874`, `vddd-supply = <&vreg_s4a_1p8>`, `#sound-dai-cells = <0>`):
+    `nxp,tfa987x.yaml` uses `vddd-supply` (not `vdd-supply`) and sets
+    `additionalProperties: false` (so `sound-channel` is omitted); exact
+    silicon revision (`tfa9872`/`73`/`74` vs other `tfa98xx`), `reset-gpios`
+    (OnePlus `gpio91`/`gpio99` not copied), speaker position, and TDM/MI2S
+    routing are unverified from the recorded `dtb12` summary.
+  - `fsa4480: typec-mux@42` (`fcs,fsa4480`): `fcs,fsa4480.yaml` requires a
+    `port` linking to a Type-C controller (`pm8150b_typec` is
+    disabled/unproven on CPH2207), `vcc-supply` is not recorded, and `svid` is
+    omitted (`additionalProperties: false`).
+  - `left_spkr: speaker@0,3` and `right_spkr: speaker@0,4` under `&swr0`
+    (`sdw10217201000`, the compatible allowed by `qcom,wsa881x.yaml`;
+    `#thermal-sensor-cells = <0>`, `#sound-dai-cells = <0>`,
+    `sound-name-prefix`): `status-details.md` notes `wsa881x` appears in
+    MTP-derived `dtbo26` while `dtb12` lists `tfa98xx@34`/`@35`; actual
+    population, WSA8810 vs WSA8815 (`sdw10217211000`), SoundWire indices, and
+    required `powerdown-gpios` (MTP `tlmm 26`/`tlmm 127` not copied) are
+    unverified.
+  - `wcd_rx: wcd9380-rx@0,4` (`&swr1`) and `wcd_tx: wcd9380-tx@0,3` (`&swr2`),
+    both `sdw20217010d00`: slave addresses and port mappings are unverified from
+    the recorded `dtbo26` summary (MTP `<2 3 4 5>` vs OnePlus `<2 2 3 4>` differ
+    on TX, and `sound/soc/codecs/wcd938x-sdw.c:1167-1179` only sets `is_tx`
+    when `qcom,tx-port-mapping` is present).
+  - `wcd938x: audio-codec` (`qcom,wcd9380-codec`, `vdd-buck/rxtx/io-supply =
+    <&vreg_s4a_1p8>`, `qcom,rx-device = <&wcd_rx>`, `qcom,tx-device =
+    <&wcd_tx>`, `#sound-dai-cells = <1>`): `reset-gpios` (MTP/OnePlus `tlmm 32`
+    not copied), silicon variant (`wcd9380` vs `wcd9385`), `micbias{1..4}`
+    voltages, `vdd-mic-bias-supply` (no `vreg_bob` declared on CPH2207), and
+    MBHC thresholds are unverified.
+  - Backend DAI links under `&sound` (`wcd-playback-dai-link`,
+    `wcd-capture-dai-link`, `wsa-dai-link`, `va-dai-link`) remain
+    `status = "disabled"` alongside the disabled codecs/DMIC wiring.
+
+### Defconfig (`arch/arm64/configs/omnipha_sm8250_defconfig`)
+
+- Set `CONFIG_SND_SOC_AK4375=m` (was `# CONFIG_SND_SOC_AK4375 is not set`;
+  verified preserved as `CONFIG_SND_SOC_AK4375=m` after
+  `omnipha_sm8250_defconfig`).
+- Kept `# CONFIG_QCOM_Q6V5_ADSP is not set` and `CONFIG_QCOM_Q6V5_PAS=m`:
+  - `drivers/remoteproc/qcom_q6v5_pas.c:1891` (`CONFIG_QCOM_Q6V5_PAS`,
+    `drivers/remoteproc/Makefile:30`):
+    `{ .compatible = "qcom,sm8250-adsp-pas", .data = &sm8250_adsp_resource },`
+  - `drivers/remoteproc/qcom_q6v5_adsp.c:830-836` (`CONFIG_QCOM_Q6V5_ADSP`,
+    `drivers/remoteproc/Makefile:28`): matches only `qcom,qcs404-cdsp-pil`,
+    `qcom,sc7280-adsp-pil`, `qcom,sc7280-wpss-pil`, and `qcom,sdm845-adsp-pil`.
+  - Therefore `CONFIG_QCOM_Q6V5_PAS=m` suffices for `qcom,sm8250-adsp-pas`.
+- `# CONFIG_SND_SOC_WSA881X is not set` left unchanged (not requested;
+  `wsa881x` slaves stay disabled).
+
+### Host-only verification (`O=/tmp/cph2207-audio`, `dtschema 2026.12`, clang `19.1.7`)
+
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 omnipha_sm8250_defconfig`:
+  `exit 0` (`CONFIG_SND_SOC_AK4375=m`, `CONFIG_QCOM_Q6V5_PAS=m`,
+  `# CONFIG_QCOM_Q6V5_ADSP is not set`).
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 CHECK_DTBS=y qcom/sm8250-oppo-cph2207.dtb`:
+  `exit 0` (`0` errors, `0` warnings; `processed-schema.json` has `5793`
+  schemas, including `qcom,sm8150-pas.yaml`, `qcom,soundwire.yaml`,
+  `qcom,sm8250.yaml`, `qcom,lpass-{wsa,rx,tx,va}-macro.yaml`,
+  `qcom,wcd938x{,-sdw}.yaml`, `qcom,wsa881x.yaml`, `nxp,tfa987x.yaml`,
+  `asahi-kasei,ak4375.yaml`, `fcs,fsa4480.yaml`, `qcom,q6dsp-lpass-ports.yaml`,
+  `qcom,q6asm-dais.yaml`, and `qcom,q6adm-routing.yaml`).
+- `dt-validate -s`, `dt-validate -m -s`, and `dt-validate -m -u --json-output`:
+  all `exit 0`, JSON `[]` (`0` findings).
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 W=1 qcom/sm8250-oppo-cph2207.dtb`:
+  `exit 0` (`0` warnings in `sm8250-oppo-cph2207.dts`; only the `2`
+  pre-existing `avoid_unnecessary_addr_size` warnings in `sm8250.dtsi:4979` and
+  `pm8150b.dtsi:205`).
+- Output DTB: `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dtb`, `126063` bytes,
+  SHA-256 `270d376c68a64675135d189decd11af466e3edc4d7108918bdf1896a26f25877`.
+- `dtc -I dtb -O dts` verified enabled nodes on the artifact:
+  `remoteproc@17300000` (`status = "okay"`,
+  `firmware-name = "qcom/sm8250/oppo/cph2207/adsp.mbn"`,
+  `memory-region = <0xf2>` -> `memory@91b00000` `0x2500000` `no-map`),
+  `i2c@884000` (`status = "okay"`, 4 disabled children),
+  `codec@3240000`/`rxmacro@3200000`/`txmacro@3220000` (`status = "okay"`),
+  `soundwire@3250000`/`@3210000`/`@3230000` (`status = "okay"`, disabled
+  slaves), and `sound` (`qcom,sm8250-sndcard`, `OPPO-Find-X3-Neo-CPH2207`,
+  `mm1`-`mm3` enabled, 4 backend links `status = "disabled"`).
+- Temporary `/tmp`-only check with disabled audio nodes flipped to `okay`
+  (discarded, repo untouched): `0` findings on `audio-codec@34`/`@35`,
+  `wcd9380-rx@0,4`/`wcd9380-tx@0,3`, and `sound`; only the documented missing
+  required properties appeared on `audio-codec@10` (`avdd-supply`,
+  `tvdd-supply`), `typec-mux@42` (`port`/`ports`), `speaker@0,3`/`@0,4`
+  (`powerdown-gpios`), and `audio-codec` (`reset-gpios`,
+  `qcom,micbias{1..4}-microvolt`, plus cascading `Unevaluated properties`).
+- No binding schema was edited.
+
+### Device status — DTS-present / device-unverified (no audio claimed)
+
+- **Audio is DTS-present / device-unverified.** No device-side audio result
+  (ADSP start, `/proc/asound/cards` registration, or playback) was measured or
+  is claimed.
+- **Firmware gate:** `adsp.mbn` is absent from
+  `/lib/firmware/qcom/sm8250/oppo/cph2207/` (only `a650_zap.*` is staged
+  there), so the ADSP cannot start even after deploying this DTB.
+- **Panel gate:** `#28` blanked-panel gate remains active (`card1-DSI-1`
+  `disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, caused by
+  `mb014-screen-blank.service`; root-gated unblank pending).
