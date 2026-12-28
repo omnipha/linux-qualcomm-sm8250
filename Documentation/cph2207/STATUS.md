@@ -15,6 +15,8 @@
 
 Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`; acceptance re-measured `2026-12-23T01:39Z`, uptime `2d5h57m`, no reboot), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
 
+`2026-12-28`: staging was measured unprivileged at `01:13Z-01:16Z` on kernel `7.3.9-g626df16b475b` (unit `mb014`, `CPH2207EEA`) with no reboot (see [bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), `e73e0e87a334`).
+
 ## 🧱 Core
 
 | | Area | State | Open |
@@ -24,7 +26,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 | ✅ | Fastboot return | 600 s boot-time watchdog returns a dead-link boot to fastboot (`#18`); 26 min idle without false trigger (`2026-12-20`). At `2026-12-23T01:39Z`: `mb014-net-watchdog.service` `inactive (dead)` since `1970-01-01`, Main PID `297` `status=0/SUCCESS` | Post-boot watchdog disarmed once healthy (not active after boot) |
 | 🟡 | pstore | `/sys/fs/pstore` mounted (`pstore`, `rw,relatime`), `/sys/module/ramoops` present, `ramoops-1` in `/proc/consoles`, DTS `ramoops@b0000000` (`0x400000`, `record/console/ftrace 0x40000`, `pmsg 0x200000`, `no-map`) (`#19`, `2026-12-23T01:39Z`); warm-panic recovery passed earlier at `7.3.9-g03e7c126e8fe` (`2026-12-20`) | Warm-panic persistence not re-measured on `7.3.9-g626df16b475b` (reboot-gated); `CONFIG_PSTORE_FTRACE` unset (`ftrace-size` unused) |
 | ✅ | Wi-Fi | QCA6390 `ath11k`; scan `66–71` BSS; WPA2 profile connected, reboot-persistent, `metric 400` default route (`2026-12-20`) | Roaming/soak |
-| ⚪ | Bluetooth | `uart6` (`serial@998000`) + `qcom,qca6390-bt` serdev DTS landed (`#26`, build-only; device bring-up pending host step); bindings validated (dtschema) | Firmware staging, `bluez`, `fastboot boot`, `hci0`/rfkill verification (pending external host) |
+| ⚪ | Bluetooth | `uart6` (`serial@998000`) + `qcom,qca6390-bt` serdev DTS landed (`#26`, build-only; device bring-up pending host step); bindings validated (dtschema, DTS unchanged since `2026-12-21`); firmware & `bluez` staged unprivileged ([Documentation/cph2207/bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), `e73e0e87a334`) | Root install into `/lib/firmware/qca`, `bluez` install, `fastboot boot`, `hci0`/rfkill verification (pending root / external host) |
 | ✅ | GPU | Adreno 650 GLES2 + dmabuf rendering in `keel`; post-root `a650_sqe.fw`/`a650_gmu.bin` loaded, zero faults/hangchecks (`2026-12-20`) | Vulkan |
 
 ## 🖥️ Display and input

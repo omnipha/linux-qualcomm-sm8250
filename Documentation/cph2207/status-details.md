@@ -1819,3 +1819,82 @@ SSIDs, BSSIDs, or pairing data). Same boot recorded above:
    `NO-CARRIER` (`metric 1000 linkdown`, UDC `state=default`).
 5. `mb014-net-watchdog.service` is `inactive (dead)` since `1970-01-01`
    (pre-NTP wall-clock timestamp; exited `Main PID 297 status=0/SUCCESS`).
+
+## 2026-12-28 `#26` — QCA6390 Bluetooth firmware & `bluez` staging, `rom_ver` derivation, and dtschema re-check
+
+Recorded on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted), running kernel `7.3.9-g626df16b475b` (branch
+`mb014-bringup`, staging runbook commit `e73e0e87a334`,
+[bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), measured
+unprivileged `2026-12-28T01:13Z-01:16Z` with no reboot, no root, no flashing,
+no `dmesg`, no `/lib/firmware` writes, no MACs/SSIDs/BSSIDs/pairing data).
+Bluetooth hardware remains unmeasured on the running kernel (`/sys/class/bluetooth/`,
+`/sys/bus/serial/devices/`, `998000.serial`, `/lib/firmware/qca` absent;
+`rfkill0` = `phy0` WLAN only; `bluez` not installed).
+
+### Staged artifacts (unprivileged; source: `e73e0e87a334`)
+
+| Staged Path | Size (bytes) | SHA-256 |
+|---|---:|---|
+| `/var/tmp/mb014-fw/qca/htbtfw20.tlv` | `210704` | `3fbe07f93d170b1483c1c7f71bdfd6c98862281bfc10898b8cd537b700f688ec` |
+| `/var/tmp/mb014-fw/qca/htnv20.bin` | `5857` | `a4c0cbafc102998805679a2947aa82dd3b0abf1a1c0b372f1630b8ea327e2e8a` |
+| `/home/user/.openclaw/workspace/bluez_5.82-1.1_arm64.deb` | `1279600` | `be1d24dd87fd6cd1b45431cd517bf103fffec026aee42fbeab3533633b546ac4` |
+| `/var/tmp/mb014-bluez/usr/bin/bluetoothctl` | `670464` | `ddf9221d38e287bc0e85083d77bb91f86b1c31f55bbef9ae767d8161d6b93380` |
+
+### `rom_ver` `0x0200` filename derivation
+
+- `sm8250-oppo-cph2207.dts` sets no `firmware-name` property on
+  `qcom,qca6390-bt`, so `qca_uart_setup()` (`drivers/bluetooth/btqca.c:763-777`,
+  `792-795`, `885-888`) derives filenames from `soc_ver = get_soc_ver(ver.soc_id,
+  ver.rom_ver)` (`drivers/bluetooth/btqca.h:51-52`):
+  `rom_ver = ((soc_ver & 0x00000f00) >> 0x04) | (soc_ver & 0x0000000f)`.
+- Expected `le16_to_cpu(ver.rom_ver) = 0x0200` (matching `rom_build=0x0200` in
+  `htbtfw20.tlv`) yields `rom_ver = ((0x0200 & 0x0f00) >> 4) | (0x0200 & 0x000f) = 0x20`,
+  producing `qca/htbtfw20.tlv` and `qca/htnv20.bin` (no board-ID suffix for
+  `QCA_QCA6390`).
+- Live `ver.soc_id` / `ver.rom_ver` on unit `mb014` remain **unmeasured** until
+  a kernel + DTB carrying `7afdfc354eee` is booted.
+
+### dtschema validation re-check (`qcom,qca6390-bt`, DTS unchanged since `2026-12-21`)
+
+- **Unchanged inputs since `2026-12-21`:** `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`
+  (last modified `a101e0fef5ee`, `2026-12-21 03:16:26 +0000`; `uart6`/`bluetooth`
+  unchanged since `7afdfc354eee`, `2026-12-21 00:16:18 +0000`),
+  `Documentation/devicetree/bindings/net/bluetooth/qcom,qca6390-bt.yaml`
+  (unchanged since Linux `v7.3.9` import `1dc40cd65935`), and `include/dt-bindings/`
+  have zero commits since `a101e0fef5ee` (`2026-12-21`). Therefore this is a
+  reproducibility re-check against the unchanged `2026-12-21` validation
+  ([dtschema-validation.md](dtschema-validation.md),
+  [dtb-pre-existing-findings.md](dtb-pre-existing-findings.md)), **not** a fresh
+  validation pass of modified DTS content.
+- **Commands (`2026-12-28`, unprivileged, `~/.local/bin/dt-validate` `dtschema 2026.12` on `python3.13`, `/usr/bin/cpp`, `/usr/bin/dtc`):**
+  - Preprocessed `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts` with
+    `/usr/bin/cpp -nostdinc -I include -I arch/arm64/boot/dts -I scripts/dtc/include-prefixes -undef -D__DTS__ -x assembler-with-cpp`
+    and compiled with `dtc -O dtb -b 0 -i arch/arm64/boot/dts/qcom` (standard
+    unit-address/graph warnings suppressed) into a scratch DTB: `123527` bytes,
+    SHA-256 `2ea832166063be437bab654f50e75554b0634a7ff0f660efaf52ca67afb3d4b6`
+    (byte-for-byte identical to the `2026-12-21` DTB in `/tmp/cph2207-dtb-findings`).
+  - Re-checked against `/tmp/cph2207-dtb-findings/Documentation/devicetree/bindings/processed-schema.json`
+    (`5793` entries, built `2026-12-21 04:19`, SHA-256
+    `95eafc51ef6f50069cd92293012b5b24912d046f98159eb95fc8be918e60f426`, includes
+    `http://devicetree.org/schemas/net/bluetooth/qcom,qca6390-bt.yaml`):
+    - `dt-validate -s .../processed-schema.json -l qcom,qca6390-bt.yaml <dtb>`: `exit 0`, `0` diagnostics
+    - `dt-validate -m -s .../processed-schema.json -l qcom,qca6390-bt.yaml <dtb>`: `exit 0`, `0` diagnostics
+    - `dt-validate -s .../processed-schema.json -l qcom,qca6390-bt.yaml --json-output <json> <dtb>`: `exit 0`, `[]`
+    - `dt-validate -m -u Documentation/devicetree/bindings -s .../processed-schema.json <dtb>`: `exit 0`, `0` diagnostics
+  - Decompiled DTB confirms `serial@998000` (`status = "okay"`) with child
+    `bluetooth` (`compatible = "qcom,qca6390-bt"`) and all six `qca6390_pmu`
+    supplies (`vddrfacmn`, `vddaon`, `vddbtcmx`, `vddrfa0p8`, `vddrfa1p2`, `vddrfa1p7`).
+  - Note: `dtschema 2026.12` exits `0` even on diagnostics, so pass status relies
+    on `0` diagnostic lines and `[]` JSON output.
+
+### Remaining gates (`#26`)
+
+- **Root-gated:** install `htbtfw20.tlv` and `htnv20.bin` (`0644 root:root`) into
+  `/lib/firmware/qca/`, install `bluez_5.82-1.1_arm64.deb` and enable
+  `bluetooth.service`, install matching `/lib/modules/<new-release>/` modules
+  (`btqca`, `hci_uart`), and read `journalctl -k` after boot.
+- **Host/boot-gated (owner approval & recovery path required):** build and
+  `fastboot boot` the `mb014-bringup` kernel + DTB carrying `7afdfc354eee`
+  (`uart6` + `qcom,qca6390-bt`), then verify live `ver.soc_id` / `ver.rom_ver`,
+  `hci0`, and `rfkill` state/toggling (plus BT scan/pairing).
