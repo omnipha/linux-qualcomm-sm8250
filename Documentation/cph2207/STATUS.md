@@ -42,7 +42,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | UI stack | `deck`, `keel` (wlroots `0.20.2`), `rudder` built natively on device; shell renders on the AMOLED via native DRM (`#24`) | |
+| ✅ | UI stack | `deck`, `keel` (wlroots `0.20.2`), `rudder` built natively on device; shell renders on the AMOLED via native DRM (`#24`) | `2026-12-28` read-only check ([status-details.md](status-details.md), `2026-12-28 #24`): `omnipha-ui.service`/`seatd.service` active; no new visual observation on this boot because panel is blanked per `2026-12-28 #28` (root-gated unblank pending; `2026-12-20` rendering result unchanged); touch stays closed |
 | ✅ | Lockscreen | Removed persistently (`deck --unlocked` + compiled gschema override); reboot + 10-min idle verified unlocked (`2026-12-20`) | |
 
 ## 🔋 Power

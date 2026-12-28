@@ -2359,3 +2359,64 @@ idle**, **no suspend**, **USB data mode kept working**):
 step) so display and shell checks are no longer stranded dark and "no re-lock
 on idle" stays untouched; pursue Option B only if unattended OLED burn-in/power
 saving is needed later. **Neither option was applied in this package.**
+
+## 2026-12-28 #24 — UI stack runtime state on blanked panel (no new visual observation)
+
+Re-read unprivileged (`uid=10000`, `sudo -n` unavailable, no root) and
+strictly read-only on the same boot (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted) at `2026-12-28T02:45:30Z`, branch `mb014-bringup`,
+kernel `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026
+aarch64`), `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, uptime `7 days,
+7:02`. No service start/stop/restart, no display state changes, no lock-screen
+or suspend changes, no flashing/reboot/`dmesg`, no touch test protocols, and no
+MACs/SSIDs/BSSIDs/pairing data/serials.
+
+- **Visual observation status**: **shell rendering cannot be observed on this
+  boot because the panel is blanked per `2026-12-28 #28`** (`card1-DSI-1`
+  `connected`/`disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, caused by
+  `mb014-screen-blank.service`; unblank recovery is root-gated and was not
+  executed). **No new visual observation is claimed.** The prior `2026-12-20`
+  measured rendering result on native DRM AMOLED is unchanged and is not
+  downgraded here.
+- **Touch status**: **closed** (owner-confirmed; no touch test protocols run).
+- **Service states (`systemctl is-active omnipha-ui.service seatd.service`)**:
+  - `omnipha-ui.service`: `active` (`running`, `enabled`, `MainPID=447`
+    `dbus-run-session`, `ActiveEnterTimestamp=Thu 1970-01-01 21:12:56 UTC`
+    pre-NTP)
+  - `seatd.service`: `active` (`running`, `enabled`, `MainPID=387`,
+    `ActiveEnterTimestamp=Thu 1970-01-01 21:12:55 UTC` pre-NTP)
+- **Live UI processes (`ps`, `2026-12-28T02:45:30Z`, all `root`)**:
+  - `seatd`: PID `387` (PPID `1`, elapsed `7-07:02:57`): `seatd -g video`
+  - `keel`: PID `458` (PPID `447`, elapsed `7-07:02:56`):
+    `/usr/bin/keel -C /etc/deck/keel.ini -E sh -c '/usr/bin/rudder --replace >/tmp/rudder.log 2>&1 & exec /usr/libexec/deck --unlocked >/tmp/deck.log 2>&1'`
+  - `deck`: PID `489` (PPID `458`, elapsed `7-07:02:55`):
+    `/usr/libexec/deck --unlocked`
+  - `rudder`: PID `490` (PPID `489`, elapsed `7-07:02:55`):
+    `/usr/bin/rudder --replace`
+- **`/tmp/deck.log`** (`1176` bytes, `0644 root:root`, pre-NTP mtime
+  `Jan 1 1970`, full contents):
+  ```text
+  phosh-polkit-auth-agent-Message: 21:12:57.630: PolKit failed to properly get our session: No session for pid 489
+  phosh-polkit-auth-agent-Message: 21:12:57.630: Auth agent failed to register: No session for pid 489
+  phosh-emergency-calls-manager-Message: 21:12:57.876: Disabling emergency calls
+  deck-main-Message: 21:12:57.876: Deck ready after 0.33s
+
+  (deck:489): phosh-session-manager-WARNING **: 21:12:57.877: Failed to register client: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.gnome.SessionManager was not provided by any .service files
+
+  (deck:489): phosh-background-WARNING **: 21:12:58.079: Failed to load background image: Error opening file /usr/share/backgrounds/gnome/blobs-d.svg: No such file or directory
+
+  (deck:489): phosh-background-WARNING **: 21:12:58.081: Failed to load background image: Error opening file /usr/share/backgrounds/gnome/blobs-d.svg: No such file or directory
+
+  (deck:489): phosh-screen-saver-manager-WARNING **: 21:12:58.172: Failed to get session: GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '1' known
+  phosh-camera-manager-Message: 21:13:07.871: Giving up connecting to PipeWire, not tracking cameras
+  ```
+- **`loginctl show-session 45`** (only session in `loginctl list-sessions`):
+  `Id=45`, `User=10000`, `Name=user`, `Service=systemd-user`,
+  `Class=manager`, `Type=unspecified`, `State=active`, `Active=yes`,
+  `IdleHint=no`, `IdleSinceHint=0`, `CanIdle=no`, `LockedHint=no`. Session `45`
+  is `uid=10000`'s `systemd-user` manager session, not a graphical logind
+  session for root's `deck` PID `489` (which explains `No session for pid 489`
+  and `NoSuchSession: No session '1' known` above).
+- **Remaining gate**: root-gated unblank and durable fix per `2026-12-28 #28`
+  (plus owner visual/camera confirmation afterward if a fresh on-panel shell
+  observation is wanted on this boot).
