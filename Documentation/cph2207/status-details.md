@@ -2046,15 +2046,20 @@ without refresh rate.
     `mipi_dsi_dcs_get_display_brightness_large()` -> `dsi_host_transfer()`
     (`drivers/gpu/drm/msm/dsi/dsi_host.c:1776-1783`), which returns `-EINVAL`
     immediately when `!msm_host->power_on`.
-- **Cause not established (gate):** why `card1-DSI-1` entered
-  `enabled=disabled` / `dpms=Off` with `bl_power=4` and `fb0/blank=4` **cannot
-  be established read-only** without kernel/root logs or a display state change
-  (unblank/DPMS-on/backlight write/compositor wake), all of which are
-  prohibited here. Establishing the cause and confirming a lit panel are
-  **gated** on owner approval for a display state change and visual/camera
-  confirmation (plus root log inspection if needed). Also still pending from
-  `2026-12-23`: hardware check of `panel_avdd_default` (`gpio61`) and
-  `panel_vout_default` (`gpio8`).
+- **Retraction (superseded by `2026-12-28 #28` below):** this section
+  previously stated that the blanked-panel cause could not be established
+  read-only. That statement is retracted: the blanked state (`bl_power=4` and
+  `fb0/blank=4` at `2026-12-21 18:20:49.93 +0000`) is attributable to the root
+  idle-blanking daemon `mb014-screen-blank.service` (active since
+  `2026-12-21 18:20:05 UTC`, `MainPID=622290`), whose `AddIdleWatch(300000)`
+  handler calls `org.gnome.ScreenSaver.SetActive(true)` and unblanks only from
+  `AddUserActiveWatch` `WatchFired` over the root-only `deck` session bus. See
+  `2026-12-28 #28` for the re-read evidence, the root-gated recovery command
+  set (not executed), and the durable-fix recommendation. Note that root's
+  journal for `MainPID=622290` is not readable unprivileged, and
+  unblanking/recovery plus visual confirmation remain root-/owner-gated; the
+  `2026-12-23` hardware check of `panel_avdd_default` (`gpio61`) and
+  `panel_vout_default` (`gpio8`) also remains pending.
 
 ## 2026-12-28 #19 — Text console, fbcon, and pstore read-only re-measurement
 
@@ -2141,3 +2146,216 @@ changes, no MACs/SSIDs/BSSIDs/pairing data.
   - `/sys/fs/pstore` contents (unprivileged `Permission denied`) and warm-panic
     persistence on `7.3.9-g626df16b475b` (reboot-gated; prior warm-panic
     persistence was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`).
+
+## 2026-12-28 #28 — Blank daemon root cause, root-gated recovery command set, and durable-fix recommendation
+
+Re-read unprivileged (`uid=10000`, `sudo -n` unavailable, no root) and
+strictly read-only on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`,
+`SM8250` / `kona`, serial redacted) at `2026-12-28T02:45:30Z` (confirming
+earlier supervisor evidence on the same boot), branch `mb014-bringup`
+(`926e07b9be34`), kernel `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20
+20:40:51 CET 2026 aarch64`), `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`,
+uptime `7 days, 7:02`. No flashing, no fastboot, no reboot, no `dmesg`, no
+writes to `bl_power`/`brightness`/`fb*/blank`/DPMS, no service
+start/stop/restart (`omnipha-ui`, `seatd`, `keel`, `deck`, `rudder`,
+`mb014-screen-blank`), no lock-screen or suspend changes, no touch tests, and
+no MACs/SSIDs/BSSIDs/pairing data/serials.
+
+### Confirmed read-only evidence
+
+- **DRM connector (`/sys/class/drm/card1-DSI-1`)**: `status=connected`,
+  `enabled=disabled`, `dpms=Off`.
+- **Backlight (`/sys/class/backlight/ae94000.dsi.0`)**: `bl_power=4`
+  (`BACKLIGHT_POWER_OFF`, sysfs mtime `2026-12-21 18:20:49.929534370 +0000`),
+  `brightness=400` (mtime `1970-01-01 21:12:55.935999999 +0000`, untouched since
+  boot), `max_brightness=4095`; `actual_brightness` returns `Invalid argument`.
+- **Framebuffer (`/sys/class/graphics/fb0/blank`)**: `4`
+  (`FB_BLANK_POWERDOWN`), sysfs mtime `2026-12-21 18:20:49.933534230 +0000`
+  (`4 ms` after `bl_power`, matching `2026-12-21 18:20:49.93 +0000`).
+- **Idle-blank daemon unit (`mb014-screen-blank.service`)**:
+  - `ActiveState=active`, `SubState=running` since
+    `Mon 2026-12-21 18:20:05 UTC`, `MainPID=622290`, `UnitFileState=enabled`
+    (`multi-user.target.wants` symlink mtime `2026-12-21 18:17`).
+  - `/etc/systemd/system/mb014-screen-blank.service` (mtime
+    `2026-12-21 18:18:47.021826049 +0000`): `After=omnipha-ui.service`,
+    `Wants=omnipha-ui.service`, `Type=simple`,
+    `#User=user (root needed to read the deck session bus from /proc)`,
+    `Environment=XDG_RUNTIME_DIR=/run/omnipha`,
+    `ExecStart=/usr/local/bin/mb014-screen-blank.sh`, `Restart=on-failure`,
+    `RestartSec=10`.
+- **Daemon script (`/usr/local/bin/mb014-screen-blank.py`)**: `2952` bytes,
+  mode `0755 root:root`, mtime `2026-12-21 18:20:05.271101796 +0000`:
+  - `DELAY_MS = 300000` (`5 min`): calls `AddIdleWatch(300000)` on
+    `org.gnome.Mutter.IdleMonitor` (`/org/gnome/Mutter/IdleMonitor/Core`) and,
+    on `WatchFired`, calls `org.gnome.ScreenSaver.SetActive(true)` (blank
+    only; no suspend, no lock).
+  - Unblanks **only** when `AddUserActiveWatch()` emits `WatchFired` ->
+    `org.gnome.ScreenSaver.SetActive(false)` (single receiver
+    `on_watch_dispatch()`; `on_watch_fired()` is dead code). It has no retry
+    if `AddUserActiveWatch()` fails, no `SIGTERM`/exit handler to call
+    `SetActive(false)`, and no independent wake or control path.
+- **Launcher & session-bus permissions (`/usr/local/bin/mb014-screen-blank.sh`)**:
+  `432` bytes, mode `0755 root:root`, mtime
+  `2026-12-21 18:18:27.880807012 +0000`; extracts `DBUS_SESSION_BUS_ADDRESS`
+  from `/proc/$(pgrep -x deck | head -1)/environ` (`-r-------- root:root` on
+  PID `489`). `omnipha-ui.service` sets `RuntimeDirectory=omnipha` and
+  `RuntimeDirectoryMode=0700`; `/run/omnipha` is `drwx------` (`0700`)
+  `root:root`, and accessing `/run/omnipha` or `/run/omnipha/bus` returns
+  `Permission denied` for `uid=10000` (supervisor likewise recorded
+  `/run/omnipha/bus` as `0700` root-only; unprivileged `uid=10000` cannot
+  traverse `/run/omnipha` to `stat` the socket directly). An earlier
+  user-visible journal failure at `2026-12-21 18:18:39` (PID `622029`) logged
+  `Unable to autolaunch a dbus-daemon without a $DISPLAY for X11` before the
+  unit ran as root.
+- **UI & logind session state**:
+  - `deck` PID `489` (`/usr/libexec/deck --unlocked`), elapsed `7-07:02:55` at
+    `2026-12-28T02:45:30Z` (`7d06h` at earlier supervisor read).
+  - `/tmp/deck.log` (`1176` bytes, pre-NTP mtime `Jan 1 1970`) records
+    `No session for pid 489` (lines 1–2) and
+    `GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '1' known`
+    (line 12).
+  - `loginctl show-session 45`: `Id=45`, `User=10000`, `Name=user`,
+    `Service=systemd-user`, `Class=manager`, `Type=unspecified`,
+    `State=active`, `Active=yes`, `IdleHint=no`, `IdleSinceHint=0`,
+    `CanIdle=no`, `LockedHint=no`. (Session `45` is `uid=10000`'s
+    `systemd-user` manager session, not a graphical session for root's `deck`
+    PID `489`.)
+- **GSettings & compiled no-lock override**
+  (`/usr/share/glib-2.0/schemas/99_cph2207-nolock.gschema.override`, confirmed
+  live via `gsettings get`):
+  - `org.gnome.desktop.session idle-delay` = `uint32 0`
+  - `org.gnome.desktop.screensaver idle-activation-enabled` = `false`
+  - `org.gnome.desktop.screensaver lock-enabled` = `false`
+  - `org.gnome.desktop.lockdown disable-lock-screen` = `true`
+  - `mobi.phosh.shell.lockscreen require-unlock` = `false`
+- **Prior `2026-12-20` 10-min idle baseline** (already recorded above in
+  `2026-12-20 (18:09–18:21 UTC)` and `Session 3 (18:25–18:41 UTC)`):
+  `org.gnome.ScreenSaver.GetActive` returned `(false,)` at every 60 s sample
+  through `t=602.3 s` and `t=603.6 s`, confirming `deck` does not blank on idle
+  by itself. `mb014-screen-blank.service` was added the next day
+  (`2026-12-21 18:17–18:20 UTC`).
+- **Sleep/suspend targets masked**: `/etc/systemd/system/sleep.target`,
+  `suspend.target`, `hibernate.target`, and `hybrid-sleep.target` are all
+  symlinked to `/dev/null` (mtime `2026-12-21 18:21:22 UTC`), and all four
+  report `inactive`.
+- **Root-log limit**: `uid=10000` cannot read root's journal entries for
+  `mb014-screen-blank.service` `MainPID=622290`, so the exact `18:20:05..18:20:49`
+  `idle -> blank` / `SetActive(True) ok` / `armed resume watch` lines remain
+  root-gated to confirm. The `44.7 s` gap between `18:20:05` (service start)
+  and `18:20:49.93` (`bl_power=4` and `fb0/blank=4`) is consistent with
+  `mb014-screen-blank.py` firing `SetActive(true)` on a session that had
+  already accumulated idle time before the daemon restarted (or a prior
+  `SetActive(true)` call at `18:20`).
+
+### Root-gated recovery command set (copy-pasteable; NOT executed)
+
+> **NOT executed — root-gated.** Unprivileged `uid=10000` cannot read
+> `/proc/489/environ` (`0400 root:root`), access `/run/omnipha` (`0700 root:root`),
+> or change display state. Run as `root` only with owner approval. This wakes
+> the panel through `deck`'s `org.gnome.ScreenSaver.SetActive(false)` (the exact
+> inverse of `mb014-screen-blank.py`) rather than writing `bl_power`/`fb0/blank`
+> directly, keeping `deck` and `keel` DRM/DPMS state synchronized. It does not
+> modify lock-screen overrides, masked sleep/suspend targets, or USB NCM.
+
+```sh
+# Run as root (NOT executed in this package).
+set -eu
+
+read_state() {
+    printf '=== %s ===\n' "$1"
+    printf 'bl_power=%s\n' "$(cat /sys/class/backlight/ae94000.dsi.0/bl_power)"
+    printf 'fb0_blank=%s\n' "$(cat /sys/class/graphics/fb0/blank)"
+    printf 'dsi_enabled=%s\n' "$(cat /sys/class/drm/card1-DSI-1/enabled)"
+    printf 'dsi_dpms=%s\n' "$(cat /sys/class/drm/card1-DSI-1/dpms)"
+    loginctl show-session 45 -p LockedHint
+}
+
+# 1. Optional: confirm the 2026-12-21 18:20 transition lines in root journal.
+journalctl -u mb014-screen-blank.service -n 50 --no-pager
+
+# 2. BEFORE snapshot.
+read_state BEFORE
+
+# 3. Unblank via deck's session bus (does not restart omnipha-ui/seatd/keel/deck/rudder).
+DECK_PID="$(pgrep -x deck | head -n 1)"
+[ -n "$DECK_PID" ] || { echo "deck not running" >&2; exit 1; }
+DBUS_ADDR="$(tr '\0' '\n' < "/proc/${DECK_PID}/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)"
+[ -n "$DBUS_ADDR" ] || { echo "DBUS_SESSION_BUS_ADDRESS missing for deck PID ${DECK_PID}" >&2; exit 1; }
+
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.GetActive
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.SetActive false
+sleep 1
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.GetActive
+
+# 4. AFTER snapshot.
+read_state AFTER
+
+# 5. Optional immediate hold (only if preventing re-blanking after 5 min idle
+#    while deciding the durable fix; separate from durable mask below):
+# systemctl stop mb014-screen-blank.service
+```
+
+Expected values (not yet executed):
+
+| Check | Expected BEFORE | Expected AFTER |
+|---|---|---|
+| `org.gnome.ScreenSaver.GetActive` | `(true,)` | `(false,)` |
+| `/sys/class/backlight/ae94000.dsi.0/bl_power` | `4` (`BACKLIGHT_POWER_OFF`) | `0` (`BACKLIGHT_POWER_ON`) |
+| `/sys/class/graphics/fb0/blank` | `4` (`FB_BLANK_POWERDOWN`) | `0` (`FB_BLANK_UNBLANK`) |
+| `/sys/class/drm/card1-DSI-1/enabled` | `disabled` | `enabled` |
+| `/sys/class/drm/card1-DSI-1/dpms` | `Off` | `On` |
+| `loginctl show-session 45 -p LockedHint` | `LockedHint=no` | `LockedHint=no` |
+
+*(Wait to verify visually/via camera that the panel lights up with no lock
+screen. If `SetActive false` leaves `card1-DSI-1` disabled, inspect
+`journalctl -u omnipha-ui.service -n 50 --no-pager` before considering any UI
+restart; do not write `bl_power`/`fb0/blank` directly as the primary fix.)*
+
+### Durable-fix recommendation (NOT applied; root-gated)
+
+Two options were evaluated against the binding requirements (**no re-lock on
+idle**, **no suspend**, **USB data mode kept working**):
+
+1. **Option A — Mask `mb014-screen-blank.service` (`systemctl mask --now mb014-screen-blank.service`)** *(recommended for bring-up)*:
+   - Stops and masks the unit (overriding `multi-user.target.wants` while
+     leaving the script on disk for reference) and restores the `2026-12-20`
+     baseline (`idle-delay=uint32 0`, `idle-activation-enabled=false`,
+     `deck --unlocked`, sleep/suspend targets still symlinked to `/dev/null`).
+   - **Trade-off vs "no re-lock on idle"**: lowest risk — removes the only
+     component calling `org.gnome.ScreenSaver.SetActive(true)` on idle,
+     guarantees zero trapped blank state, requires no changes to `deck`, `keel`,
+     `omnipha-ui-start.sh`, `logind`, or `99_cph2207-nolock.gschema.override`,
+     and preserves USB NCM untouched. Downside: the AMOLED stays lit
+     indefinitely during idle, increasing power draw and OLED burn-in risk on
+     long unattended boots.
+2. **Option B — Keep idle blanking, but make the daemon resume path independent of `deck`'s session bus**:
+   - Decouple activity detection and recovery triggering from `deck`'s
+     `org.gnome.Mutter.IdleMonitor` `AddUserActiveWatch` / `/proc/<deck pid>/environ`
+     scraping (e.g., watch `/dev/input/event*` power-key/touch events
+     directly, add retry on `AddUserActiveWatch()` failure, add a `SIGTERM`
+     unblank handler, and provide a local control trigger or run the daemon
+     inside `omnipha-ui`'s `dbus-run-session` alongside a compositor-level wake
+     path so unblanking works even if `deck` has no logind session or stops
+     emitting `WatchFired`).
+   - **Trade-off vs "no re-lock on idle"**: retains AMOLED power saving and
+     burn-in mitigation without suspend, but widens the failure surface and
+     requires careful regression testing — any change involving
+     `org.gnome.ScreenSaver`, `omnipha-ui-start.sh`, or `logind` sessions risks
+     re-introducing lock/PIN behavior on idle or resume if `lock-enabled=false`,
+     `disable-lock-screen=true`, `require-unlock=false`, and `deck --unlocked`
+     are not preserved together. Must also re-verify `GetActive` ->
+     `SetActive(false)` and USB data mode stay intact.
+
+**Recommendation**: apply **Option A** first (once owner approves the root
+step) so display and shell checks are no longer stranded dark and "no re-lock
+on idle" stays untouched; pursue Option B only if unattended OLED burn-in/power
+saving is needed later. **Neither option was applied in this package.**
