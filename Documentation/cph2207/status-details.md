@@ -1944,3 +1944,200 @@ kernel). Full `mp2650.c` (`2f93d0bc5399`) and `simple-battery` /
 `power-supplies` DT (`fdbe92bf6c2a`) verification remain host/boot-gated;
 wall-charger swap and visual `PENDING_CHARGE` check below `100%` remain
 owner-measured.
+
+## 2026-12-28 #20 — Display DRM node reconciliation and read-only blanked-panel observation
+
+Measured unprivileged and strictly read-only on one OPPO Find X3 Neo
+(`CPH2207EEA`, unit `mb014`, `SM8250` / `kona`, serial redacted) at
+`2026-12-28T02:16:44Z`, branch `mb014-bringup` (`848aee154174`). No root, no
+flashing, no reboot, no `dmesg`, no `/lib/firmware` or `/usr/libexec/deck`
+access, no `modetest`, no DPMS/blank/unblank or backlight writes, no service
+restarts/stops (`omnipha-ui.service`, `seatd`, `keel`, `deck`, `rudder`), no
+lock-screen or USB changes, and no MACs/SSIDs/BSSIDs/pairing data.
+
+- **Kernel / boot identity**:
+  - `uname -r`: `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`)
+  - `/proc/sys/kernel/random/boot_id`: `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`
+  - `uptime`: `02:16:44 up 7 days,  6:34,  0 users,  load average: 0.44, 0.21, 0.11`
+  - `/proc/uptime`: `628446.41 4960813.03`
+
+### `/dev/dri` listing (modes) and `by-path` symlink targets
+
+```text
+/dev/dri:
+total 0
+drwxr-xr-x  3 root root        100 Jan  1  1970 .
+drwxr-xr-x 16 root root       5740 Jan  1  1970 ..
+drwxr-xr-x  2 root root         80 Jan  1  1970 by-path
+crw-rw----  1 root video  226,   1 Jan  1  1970 card1
+crw-rw----  1 root render 226, 128 Jan  1  1970 renderD128
+
+/dev/dri/by-path:
+total 0
+drwxr-xr-x 2 root root  80 Jan  1  1970 .
+drwxr-xr-x 3 root root 100 Jan  1  1970 ..
+lrwxrwxrwx 1 root root   8 Jan  1  1970 platform-ae01000.display-controller-card -> ../card1
+lrwxrwxrwx 1 root root  13 Jan  1  1970 platform-ae01000.display-controller-render -> ../renderD128
+```
+
+### `/sys/class/drm/*` entries
+
+| Entry | Type / target | `status` | `enabled` | `dpms` | `modes` | Notes |
+|---|---|---|---|---|---|---|
+| `card1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1` | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `dev=226:1`, `DEVNAME=dri/card1`, `DEVTYPE=drm_minor` |
+| `card1-DSI-1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1/card1-DSI-1` | `connected` | `disabled` | `Off` | `1080x2400`, `1080x2400` | `DEVTYPE=drm_connector`, `connector_id=36` |
+| `card1-Writeback-1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1/card1-Writeback-1` | `unknown` | `disabled` | `On` | `<empty>` | `DEVTYPE=drm_connector`, `connector_id=38` |
+| `renderD128` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/renderD128` | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `dev=226:128` |
+| `version` | regular file (`-r--r--r--`) | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `drm 1.1.0 20060810` |
+
+`card1-DSI-1/modes` prints `1080x2400` twice because `amb655xl08_modes[]`
+(`drivers/gpu/drm/panel/panel-samsung-amb655x.c:484-513`) defines two
+`1080x2400` modes (`90 Hz` preferred and `60 Hz`), while `modes_show()`
+(`drivers/gpu/drm/drm_sysfs.c:279-295`) prints `mode->name`, formatted by
+`drm_mode_set_name()` (`drivers/gpu/drm/drm_modes.c:1270-1277`) as `%dx%d`
+without refresh rate.
+
+### Backlight node (`/sys/class/backlight/ae94000.dsi.0`)
+
+- Symlink target: `../../devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight/ae94000.dsi.0`
+- `type`: `raw`
+- `max_brightness`: `4095`
+- `brightness`: `400`
+- `bl_power`: `4` (sysfs mtime `Dec 21 18:20`)
+- `scale`: `unknown`
+- `actual_brightness`: `rc=1`, exact error:
+  `cat: /sys/class/backlight/ae94000.dsi.0/actual_brightness: Invalid argument`
+
+### Acceptance path reconciliation (`card0` vs `card1`)
+
+- **`/dev/dri/card0` does not exist on this unit.**
+- **`/dev/dri/card1`** is the `msm_dpu` DRM card node (bound to
+  `ae01000.display-controller`, with connector `card1-DSI-1` and render node
+  `/dev/dri/renderD128`).
+- **Minimal correction** to make the `#20` acceptance path resolvable (issue
+  not edited): replace `/dev/dri/card0` with `/dev/dri/card1` or with the
+  stable path `/dev/dri/by-path/platform-ae01000.display-controller-card`
+  (which resolves to `../card1`).
+
+### Read-only observation: `enabled=disabled` + `dpms=Off` + `bl_power=4` + `brightness=400`
+
+- `omnipha-ui.service` and `seatd.service` are both `active` (live `seatd`
+  PID `387`, `keel` PID `458`, `deck --unlocked` PID `489`, `rudder --replace`
+  PID `490` observed read-only; no services touched). `/sys/class/graphics/fb0/blank`
+  also reads `4` (sysfs mtime `Dec 21 18:20`, matching `bl_power`).
+- From kernel source alone, the coexistence of `bl_power=4`, `brightness=400`,
+  and `actual_brightness` returning `-EINVAL` is internally consistent with a
+  disabled/powered-down panel:
+  - `bl_power=4` is `BACKLIGHT_POWER_OFF` (`include/linux/backlight.h:202`;
+    same numeric value as `FB_BLANK_POWERDOWN = VESA_POWERDOWN + 1 = 4`,
+    `include/uapi/linux/fb.h:311`, `include/uapi/linux/vesa.h:13`).
+  - `drm_panel_disable()` (`drivers/gpu/drm/drm_panel.c:327`) calls
+    `backlight_disable()` (`include/linux/backlight.h:330-339`), which sets
+    `bd->props.power = BACKLIGHT_POWER_OFF` and `BL_CORE_FBBLANK` **without
+    altering `bd->props.brightness`** (so `brightness` stays at `400`, matching
+    `amb655xl08_oppo_desc.default_brightness = 400` in
+    `drivers/gpu/drm/panel/panel-samsung-amb655x.c:690`, while
+    `backlight_get_brightness()` at `include/linux/backlight.h:369-375` returns
+    `0` whenever `backlight_is_blank()` is true).
+  - Reading `actual_brightness` invokes `actual_brightness_show()`
+    (`drivers/video/backlight/backlight.c:244-254`) ->
+    `amb655x_bl_get_brightness()`
+    (`drivers/gpu/drm/panel/panel-samsung-amb655x.c:551-565`) ->
+    `mipi_dsi_dcs_get_display_brightness_large()` -> `dsi_host_transfer()`
+    (`drivers/gpu/drm/msm/dsi/dsi_host.c:1776-1783`), which returns `-EINVAL`
+    immediately when `!msm_host->power_on`.
+- **Cause not established (gate):** why `card1-DSI-1` entered
+  `enabled=disabled` / `dpms=Off` with `bl_power=4` and `fb0/blank=4` **cannot
+  be established read-only** without kernel/root logs or a display state change
+  (unblank/DPMS-on/backlight write/compositor wake), all of which are
+  prohibited here. Establishing the cause and confirming a lit panel are
+  **gated** on owner approval for a display state change and visual/camera
+  confirmation (plus root log inspection if needed). Also still pending from
+  `2026-12-23`: hardware check of `panel_avdd_default` (`gpio61`) and
+  `panel_vout_default` (`gpio8`).
+
+## 2026-12-28 #19 — Text console, fbcon, and pstore read-only re-measurement
+
+Measured unprivileged and strictly read-only on the same boot (`CPH2207EEA`,
+unit `mb014`, `SM8250` / `kona`, serial redacted) at `2026-12-28T02:16:44Z`,
+branch `mb014-bringup` (`848aee154174`), kernel `7.3.9-g626df16b475b`,
+`boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, uptime `7 days, 6:34`
+(`628446.41 s`). No root, no flashing, no reboot, no `dmesg`, no display state
+changes, no MACs/SSIDs/BSSIDs/pairing data.
+
+### `/proc/consoles` and `/proc/cmdline` (serial redacted)
+
+- `/proc/consoles`:
+  ```text
+  tty0                 -WU (EC  p  )    4:1
+  ramoops-1            -W- (E   p a)
+  ```
+- `/proc/cmdline` (`androidboot.serialno` redacted):
+  ```text
+  console=tty0 fbcon=nodefer ignore_loglevel clk_ignore_unused pd_ignore_unused panic=5 oops=panic qcom_pon.panic_mode=bootloader root=UUID=16535d32-2f49-4483-a5e7-e139c5c1ff5c reboot=panic_warm lk_version=V1.0 androidboot.startupmode=hard_reset androidboot.mode=normal printk.disable_uart=1 short_c_feature_sw_status=0 phx_rus_conf.main_on=1 phx_rus_conf.recovery_method=2 phx_rus_conf.kernel_time=240 phx_rus_conf.android_time=250 smooth_soc_switch=0 simcardnum.doublesim=1 androidboot.opt_sim_count=2 saupwk.en=1 androidboot.prjname=20828 esim.status=0 androidboot.verifiedbootstate=orange androidboot.keymaster=1  androidboot.bootdevice=1d84000.ufshc androidboot.fstab_suffix=default androidboot.boot_devices=soc/1d84000.ufshc androidboot.serialno=<redacted> androidboot.baseband=mdm msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd: androidboot.panel_err=0 androidboot.dtbo_idx=0 androidboot.dtb_idx=0 androidboot.mode=fastboot androidboot.recoveryreason=000 androidboot.project_codename=instantnoodle androidboot.hw_version=0 androidboot.rf_version=10 androidboot.prj_version=20828 androidboot.platform_id=356 androidboot.platform_name=SM8250 androidboot.startupmode=hard_reset androidboot.enable_dm_verity=1 androidboot.at_location=factory androidboot.power_cut_test=0 androidboot.secboot=enabled androidboot.battery.absent=false androidboot.rpmb_enable=true androidboot.type=nonrelease androidboot.qe=1 androidboot.prmec=true androidboot.oplus.brand=OnePlus androidboot.cust=0
+  ```
+
+### `/sys/class/graphics/*` and `vtconsole`
+
+- `/sys/class/graphics/fb0`:
+  - symlink target: `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/graphics/fb0`
+  - `device` symlink target: `../../../ae01000.display-controller`
+  - `dev`: `29:0` (`/proc/fb`: `0 msmdrmfb`)
+  - `name`: `msmdrmfb`
+  - `virtual_size`: `1080,2400`
+  - `mode`: `<empty>`
+  - `modes`: `U:1080x2400p-0`
+  - `bits_per_pixel`: `32`
+  - `stride`: `4352`
+  - `blank`: `4` (matches `bl_power=4` / `FB_BLANK_POWERDOWN` in `2026-12-28 #20`)
+  - `state`: `0`
+  - `console`: `<empty>`
+- `/sys/class/graphics/fbcon`:
+  - symlink target: `../../devices/virtual/graphics/fbcon`
+  - `virtual_size`, `modes`, `device`: `<absent>`
+  - `cursor_blink`: `0`, `rotate`: `0`
+- `/sys/class/vtconsole`:
+  - `vtcon0`: `name=(S) dummy device`, `bind=0`
+  - `vtcon1`: `name=(M) frame buffer device`, `bind=1`
+
+### `/sys/module/fbcon` and `/sys/fs/pstore` (unprivileged state)
+
+- `/sys/module/fbcon`: `ls: cannot access '/sys/module/fbcon': No such file or directory`.
+  In this kernel, `CONFIG_FB_CORE=y` and `CONFIG_FRAMEBUFFER_CONSOLE=y`
+  (`arch/arm64/configs/omnipha_sm8250_defconfig:5062,5124`), and
+  `drivers/video/fbdev/core/Makefile:16` links `fbcon.o` into built-in `fb-y`;
+  the corresponding sysfs directory is `/sys/module/fb` (containing
+  `parameters/lockless_register_fb`, mode `0400`, unreadable unprivileged:
+  `Permission denied`).
+- `/sys/fs/pstore`:
+  - `/proc/mounts`: `none /sys/fs/pstore pstore rw,relatime 0 0`
+  - `ls -ld /sys/fs/pstore`: `drwxr-x--- 2 root root 0 Jan  1  1970 /sys/fs/pstore`
+  - `ls -la /sys/fs/pstore`: `ls: cannot open directory '/sys/fs/pstore': Permission denied` (`rc=2`; directory entries unreadable unprivileged)
+  - `/sys/module/ramoops`: directory present (`drivers`, `parameters`, `uevent` mode `--w-------`)
+
+### Measured vs not measured on this boot (`2026-12-28`)
+
+- **Measured (read-only software/sysfs state)**:
+  - `console=tty0 fbcon=nodefer` present in `/proc/cmdline`.
+  - `tty0` (and `ramoops-1`) registered in `/proc/consoles`.
+  - `fb0` (`msmdrmfb`, `1080,2400`, `U:1080x2400p-0`, `32 bpp`, `stride=4352`,
+    `blank=4`) bound to `ae01000.display-controller`, with `vtcon1` (`frame buffer
+    device`) bound (`bind=1`).
+  - `/sys/class/graphics/fbcon` present (`cursor_blink=0`, `rotate=0`);
+    `/sys/module/fbcon` absent (`fbcon.o` built into `fb-y`, `/sys/module/fb`
+    present).
+  - `/sys/fs/pstore` mounted (`rw,relatime`, `drwxr-x--- root:root`, contents
+    not readable unprivileged) and `/sys/module/ramoops` present.
+  - Display panel is currently blanked (`card1-DSI-1` `enabled=disabled`,
+    `dpms=Off`, `bl_power=4`, `fb0/blank=4`; see `2026-12-28 #20` above).
+- **Not measured on this boot**:
+  - **Initramfs status screen is not measured** on this boot (and not measured
+    on the panel).
+  - **Any panel-visual confirmation** of text console output (kernel messages,
+    `tty0`, or initramfs status screen) is **not claimed** and is
+    **owner-gated** (and currently blocked by the blanked-panel state recorded
+    in `2026-12-28 #20` — cause not established read-only, display state change
+    prohibited here).
+  - `/sys/fs/pstore` contents (unprivileged `Permission denied`) and warm-panic
+    persistence on `7.3.9-g626df16b475b` (reboot-gated; prior warm-panic
+    persistence was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`).
