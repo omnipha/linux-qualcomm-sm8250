@@ -13,7 +13,7 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`; acceptance re-measured `2026-12-23T01:39Z`, uptime `2d5h57m`, no reboot), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
+Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot `2026-12-20 19:42`, soak `7d08h` as of `2026-12-28T03:39Z`, no reboot; acceptance re-measured `2026-12-23T01:39Z`), Debian 13 (`trixie`) rootfs on `userdata`, booted via `fastboot boot` from the unlocked ABL. Results do not transfer to other units or models.
 
 `2026-12-28`: staging was measured unprivileged at `01:13Z-01:16Z` on kernel `7.3.9-g626df16b475b` (unit `mb014`, `CPH2207EEA`) with no reboot (see [bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), `e73e0e87a334`).
 
@@ -21,7 +21,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | Linux `7.3.9-g626df16b475b` boots via `fastboot boot`; Debian GNU/Linux 13 (`trixie`) ext4 rootfs on `/dev/sda11` (`221G`), PID 1 `/sbin/init` (`systemd`); `apt-get -s upgrade` `rc=0` over `wlp1s0` `metric 400` (`login.defs` `1:4.17.5-0+deb13u1`, `passwd` from `Debian-Security:13/stable-security`) (`#23`, `2026-12-23T01:39Z`; prior reboots `2026-12-20`) | Long soak; `apt` over NCM route not re-measured `2026-12-23` (`usb0` `NO-CARRIER`); real upgrade root-gated |
+| ✅ | Boot, storage | Linux `7.3.9-g626df16b475b` boots via `fastboot boot`; Debian GNU/Linux 13 (`trixie`) ext4 rootfs on `/dev/sda11` (`221G`), PID 1 `/sbin/init` (`systemd`); `apt-get -s upgrade` `rc=0` over `wlp1s0` `metric 400` (`login.defs` `1:4.17.5-0+deb13u1`, `passwd` from `Debian-Security:13/stable-security`) (`#23`, `2026-12-23T01:39Z`; prior reboots `2026-12-20`) | `7d08h` single-boot soak recorded `2026-12-28T03:39Z` ([status-details.md](status-details.md), `2026-12-28 #23`; unprivileged read-only, system/kernel journal root-gated); `apt` over NCM route not measured (`usb0` `NO-CARRIER`); physical cable replug; real upgrade root-gated |
 | ✅ | USB | NCM gadget `18d1:d001`, SSH key-only on `172.16.42.1`, rescue-only `metric 1000` route (`172.16.42.2`); `soft_connect` disconnect/reconnect & DHCP renewal passed (`2026-12-20`). At `2026-12-23T01:39Z`: `172.16.42.1/24` `NO-CARRIER`, `metric 1000 linkdown`, UDC `state=default` | Physical cable replug; live SSH probe on `2026-12-23` requires USB link |
 | ✅ | Fastboot return | 600 s boot-time watchdog returns a dead-link boot to fastboot (`#18`); 26 min idle without false trigger (`2026-12-20`). At `2026-12-23T01:39Z`: `mb014-net-watchdog.service` `inactive (dead)` since `1970-01-01`, Main PID `297` `status=0/SUCCESS` | Post-boot watchdog disarmed once healthy (not active after boot) |
 | 🟡 | pstore | `/sys/fs/pstore` mounted (`pstore`, `rw,relatime`), `/sys/module/ramoops` present, `ramoops-1` in `/proc/consoles`, DTS `ramoops@b0000000` (`0x400000`, `record/console/ftrace 0x40000`, `pmsg 0x200000`, `no-map`) (`#19`, `2026-12-23T01:39Z`); warm-panic recovery passed earlier at `7.3.9-g03e7c126e8fe` (`2026-12-20`) | Warm-panic persistence not re-measured on `7.3.9-g626df16b475b` (reboot-gated); `CONFIG_PSTORE_FTRACE` unset (`ftrace-size` unused) |

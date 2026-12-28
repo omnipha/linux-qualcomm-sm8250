@@ -2420,3 +2420,94 @@ MACs/SSIDs/BSSIDs/pairing data/serials.
 - **Remaining gate**: root-gated unblank and durable fix per `2026-12-28 #28`
   (plus owner visual/camera confirmation afterward if a fresh on-panel shell
   observation is wanted on this boot).
+
+## 2026-12-28 #23 — Single-boot 7d08h soak acceptance record (read-only, no reboot)
+
+Supervisor-verified read-only measurement on the existing boot (no reboot, no
+root; `uid=10000`, `groups=10000(user)`, `sudo -n` `rc=1`) on one OPPO Find X3
+Neo (`CPH2207EEA`, unit `mb014`, `SM8250` / `kona`, serial redacted) at
+`2026-12-28T03:39Z`, re-verified read-only on-device at `2026-12-28T03:42:55Z`.
+Branch `mb014-bringup` (`40745ff054b5`), kernel `7.3.9-g626df16b475b`
+(`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`). No flashing, no
+fastboot, no reboot, no `dmesg`, no display state change (no writes to
+`bl_power`/`brightness`/`fb*/blank`/DPMS), no service start/stop/restart
+(`omnipha-ui`, `seatd`, `keel`, `deck`, `rudder`, `mb014-screen-blank`), no
+lock-screen or suspend changes, no touch actions, and no
+MACs/SSIDs/BSSIDs/pairing data/serials.
+
+### Measured soak values (supervisor-verified at `2026-12-28T03:39Z`)
+
+- **`/proc/uptime`**: `633550` s (`7d08h00m` rounded; exact `7d07h59m10s`;
+  re-read at `2026-12-28T03:42:55Z`: `633617.27 5001668.07`).
+- **`/proc/sys/kernel/random/boot_id`**:
+  `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, unchanged since `2026-12-20 19:42`.
+- **`journalctl -b -o short-iso`**:
+  - First entry: `2026-12-20T20:05:09+00:00`
+  - Last entry: `2026-12-28T03:36:29+00:00` (supervisor-reported continuous
+    journal coverage across the boot; see unprivileged scope caveat below;
+    re-read at `2026-12-28T03:42:55Z`: last entry
+    `2026-12-28T03:42:38+00:00`)
+  - `journalctl --disk-usage`: `8M` (`Archived and active journals take up 8M in the file system.`)
+- **`journalctl -b -p err`**: `3` lines total, all three from one failed
+  `sudo` at `2026-12-20T21:05:49+00:00`:
+  ```text
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]: pam_unix(sudo:auth): conversation failed
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]: pam_unix(sudo:auth): auth could not identify password for [user]
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]:     user : user NOT in sudoers ; PWD=/home/user ; USER=root ; COMMAND=/usr/bin/loginctl enable-linger user
+  ```
+  Zero kernel/driver/service errors appeared in this unprivileged output over
+  `7d08h`. **Scope caveat (root/`systemd-journal`-gated):** `uid=10000` is not
+  in `adm` or `systemd-journal`, and `journalctl` printed
+  `Hint: You are currently not seeing messages from other users and the system. Users in groups 'adm', 'systemd-journal' can see all messages.`
+  Accordingly, the journal range above (`2026-12-20T20:05:09+00:00` onward)
+  and the zero-error count cover `uid=10000`'s user journal only; system,
+  kernel, and root-service journal entries (and `dmesg`) were **not**
+  readable unprivileged and remain root-gated.
+- **`systemctl is-system-running`**: `running`.
+- **`systemctl --failed`**: empty (`0 loaded units listed.`).
+- **Active services (`systemctl is-active`)**: `omnipha-ui.service`,
+  `seatd.service`, `NetworkManager.service`, and `systemd-journald.service`
+  all `active`.
+- **PID 1 (`/proc/1/comm`)**: `systemd`.
+- **`/etc/os-release`**: `Debian GNU/Linux 13 (trixie)`
+  (`DEBIAN_VERSION_FULL=13.8`).
+- **Root mount (`findmnt -n -o SOURCE,FSTYPE,OPTIONS /`)**:
+  `/dev/sda11 ext4 rw,noatime,errors=remount-ro,stripe=128`.
+- **`apt-get -s upgrade`**: `rc=0` (simulation only; real upgrade is
+  root-gated), resolves `login.defs` `1:4.17.5-0+deb13u1`
+  (`Debian-Security:13/stable-security [all]`) and `passwd`
+  `1:4.17.5-0+deb13u1` (`Debian-Security:13/stable-security [arm64]`) — over
+  `wlp1s0`, **not** the NCM route.
+- **USB NCM route state (unchanged)**:
+  - `ip route`: `default via 172.16.42.2 dev usb0 metric 1000 linkdown`
+  - `usb0`: `172.16.42.1/24`, `NO-CARRIER`, `state DOWN`
+  - Loaded modules: `usb_f_ncm`, `libcomposite`
+  - `/sys/class/udc/a600000.usb/state`: `default`
+
+### `#23` acceptance status
+
+- **Met — `#23` item 1 (rootfs-as-PID-1 & soak)**: Debian 13 (`trixie`) ext4
+  rootfs on `/dev/sda11` with PID 1 `systemd`, `is-system-running=running`,
+  `0` failed units, core services `active`, and `7d08h` single-boot soak on
+  `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`.
+- **Met — `#23` item 2 (SSH/gadget address present)**: `usb0` retains
+  `172.16.42.1/24`, `usb_f_ncm`/`libcomposite` are loaded, and the rescue
+  route `default via 172.16.42.2 dev usb0 metric 1000 linkdown` is configured.
+  (Live SSH reachability over `usb0` was not exercised during this
+  `NO-CARRIER` / UDC `state=default` snapshot; prior `2026-12-20` boots
+  verified key-only SSH on `172.16.42.1`.)
+- **NOT met — `#23` item 1 (`apt` over the NCM route)**: not measured —
+  `usb0` is `NO-CARRIER` / `state DOWN` (UDC `default`), so
+  `apt-get -s upgrade` resolved over `wlp1s0`, not `usb0`.
+- **Out of scope — `#23` item 3 (persistent rootfs on a data partition)**:
+  out of scope for this soak acceptance record (the unit already boots the
+  persistent ext4 rootfs on `/dev/sda11`).
+
+### Remaining root-gated / unmeasured items
+
+- System, kernel, and root-service journal inspection (requires root or
+  `adm`/`systemd-journal` membership; `dmesg` not executed).
+- Real (non-simulated) `apt-get upgrade` (root-gated; not executed).
+- `apt` over the NCM (`usb0`) route and physical USB-C cable replug (requires
+  physical USB host link; `usb0` is currently `NO-CARRIER`).
+- Display/panel state changes remain untouched (see `2026-12-28 #28`).
