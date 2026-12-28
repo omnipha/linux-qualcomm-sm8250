@@ -1898,3 +1898,49 @@ Bluetooth hardware remains unmeasured on the running kernel (`/sys/class/bluetoo
   `fastboot boot` the `mb014-bringup` kernel + DTB carrying `7afdfc354eee`
   (`uart6` + `qcom,qca6390-bt`), then verify live `ver.soc_id` / `ver.rom_ver`,
   `hci0`, and `rfkill` state/toggling (plus BT scan/pairing).
+
+## 2026-12-28 `#25` — Battery acceptance paths, live sysfs snapshot, and audited `deck` artifact
+
+Recorded on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted), running kernel `7.3.9-g626df16b475b` (branch
+`mb014-bringup`, runbook commit `a95ef196e83e`,
+[battery-acceptance-paths.md](battery-acceptance-paths.md), measured
+unprivileged `2026-12-28T01:13Z-01:16Z` with no reboot, no root, no flashing,
+no `dmesg`, no `/usr/libexec/deck` modification, no USB/NCM or lock-screen
+changes, no MACs/SSIDs/BSSIDs/pairing data).
+
+### Acceptance name mapping
+
+`/sys/class/power_supply/battery` and `/sys/class/power_supply/usb` are
+**absent** on this unit. The real `power_supply` nodes are:
+
+- `bq28z610-0` (`Battery`, `i2c-16@0x55`)
+- `mp2650-charger` (`USB`, `i2c-5@0x5c`, running `mp2650_telemetry` on
+  `7.3.9-g626df16b475b`)
+- `pm8150b-charger` (`USB`, `qcom,monitor-only`, `charging_enabled=0`)
+
+### Live sysfs snapshot (`2026-12-28T01:15:45+00:00`, source: `a95ef196e83e`)
+
+| Node | Key live values |
+|---|---|
+| `bq28z610-0` | `status=Not charging`, `capacity=100`, `voltage_now=8562000` uV, `current_now=0` uA, `charge_full=1347000` uAh, `charge_now=1344000` uAh, `charge_full_design=2225000` uAh, `cycle_count=846`, `temp=243` |
+| `mp2650-charger` | `online=1`, `status=Full`, `voltage_now=4875000` uV, `current_now=375000` uA, `constant_charge_voltage=8550000` uV, `constant_charge_current=0` uA, `power_now=1875000` uW |
+| `pm8150b-charger` | `online=1`, `status=Not charging`, `voltage_now=4996192` uV, `current_now=0` uA, `usb_type=Unknown SDP [DCP] CDP C PD PD_PPS`, `charging_enabled=0`, `float_voltage_cfg=0x4d (4370000 uV)` |
+
+`upower -d` (`1.90.9`, `2026-12-28T01:13Z`): `DisplayDevice` `fully-charged`,
+`100%`, `energy-rate=0 W`; `line_power_mp2650_charger` and
+`line_power_pm8150b_charger` both `online=yes`; `show-battery-percentage=true`.
+
+### `deck` binary SHA-256 values (install NOT performed; root-gated)
+
+| Path | Size (bytes) | Mode / Owner | SHA-256 | State |
+|---|---:|---|---|---|
+| `/var/tmp/deck-build-usr/src/deck` | `10991096` | `0700` `user:user` | `f4152cc4f8c6cec781276053addc48f4d9a93902b8f7f700b011c9ff1fcdb61e` | Audited staged build (not installed; root-gated) |
+| `/usr/libexec/deck` | `10815864` | `0755` `root:root` | `e32420dcb7d12c32d74b5fc7e6007512d9a00579a6c808d2cdb7e7b0b8a8b174` | Installed pre-fix binary (untouched) |
+
+The `deck` install was **not** performed and remains **root-gated** (along with
+installing matching `/lib/modules/<new-release>/` modules when booting the HEAD
+kernel). Full `mp2650.c` (`2f93d0bc5399`) and `simple-battery` /
+`power-supplies` DT (`fdbe92bf6c2a`) verification remain host/boot-gated;
+wall-charger swap and visual `PENDING_CHARGE` check below `100%` remain
+owner-measured.
