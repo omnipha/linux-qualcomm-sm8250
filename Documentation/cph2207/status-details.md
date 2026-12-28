@@ -2094,7 +2094,7 @@ changes, no MACs/SSIDs/BSSIDs/pairing data.
   - `modes`: `U:1080x2400p-0`
   - `bits_per_pixel`: `32`
   - `stride`: `4352`
-  - `blank`: `4` (matches `bl_power=4` / `FB_BLANK_POWERDOWN` in `2026-12-28 #20`)
+  - `blank`: `4` (matches `bl_power=4` / `FB_BLANK_POWERDOWN` in `2026-12-28 #28`)
   - `state`: `0`
   - `console`: `<empty>`
 - `/sys/class/graphics/fbcon`:
@@ -2134,15 +2134,15 @@ changes, no MACs/SSIDs/BSSIDs/pairing data.
   - `/sys/fs/pstore` mounted (`rw,relatime`, `drwxr-x--- root:root`, contents
     not readable unprivileged) and `/sys/module/ramoops` present.
   - Display panel is currently blanked (`card1-DSI-1` `enabled=disabled`,
-    `dpms=Off`, `bl_power=4`, `fb0/blank=4`; see `2026-12-28 #20` above).
+    `dpms=Off`, `bl_power=4`, `fb0/blank=4`; see `2026-12-28 #28` below).
 - **Not measured on this boot**:
   - **Initramfs status screen is not measured** on this boot (and not measured
     on the panel).
   - **Any panel-visual confirmation** of text console output (kernel messages,
     `tty0`, or initramfs status screen) is **not claimed** and is
-    **owner-gated** (and currently blocked by the blanked-panel state recorded
-    in `2026-12-28 #20` — cause not established read-only, display state change
-    prohibited here).
+    **owner-gated** (and currently blocked by the blanked-panel state — panel
+    blanked by `mb014-screen-blank.service`, root-gated unblank per
+    `2026-12-28 #28` below; display state change prohibited here).
   - `/sys/fs/pstore` contents (unprivileged `Permission denied`) and warm-panic
     persistence on `7.3.9-g626df16b475b` (reboot-gated; prior warm-panic
     persistence was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`).
