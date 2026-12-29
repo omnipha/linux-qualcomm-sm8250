@@ -1563,4 +1563,1396 @@ current-sense shunt.
 - `#20`: `issuecomment-7892803928` (10-min 90 Hz DSI stability, post-root
   `a650_sqe.fw`/`a650_gmu.bin` load, zero GPU faults).
 
+## 2026-12-20 (19:38–19:44 UTC) — `#25` `mp2650_telemetry`, `deck` `%` + `PENDING_CHARGE` eval, `/tmp` log fix, & BT/audio inventory
+
+Unit tested: OPPO Find X3 Neo (`CPH2207`, `SM8250` / `kona`, serial redacted,
+backups verified), persistent Debian `trixie` (`cph2207`) on `/dev/sda11`
+(`fastboot boot` only, `timeout 60`, `reboot bootloader` between boots; no
+boot-critical flashes).
+Kernel: `7.3.9-g626df16b475b #20 SMP PREEMPT` (branch `mb014-bringup`, commits
+`9b9a3f620` and `626df16b4`, `boot-mp2650-626df16b4.img`, SHA-256
+`f84847a25fa99469c56e6bbead018f546475d6a63271f6adca4e002879f7ee2b`).
+No SSIDs, BSSIDs, MACs, or credentials are recorded or committed.
+Touch (`#24`) remains closed; Wi-Fi NM profile untouched.
+
+### Watch log & `/tmp/*.log` root cause / fix
+
+- `/root/i25-chg-watch.log`: watcher `PID 27092` was alive at `up 47 min`
+  (`138` lines); no wall-charger swap occurred (`online=1`, `usb_type=SDP`
+  throughout). Continuing `~62–103 s` CV top-off pulses peaked at `8854000` uV
+  (`19:30:08Z`) / `149000` uA (`19:27:49Z`). Replaced after reboot with
+  3-device watcher `PID 807` (`4 h` / `2 MiB` cap, also logging `mp2650`
+  `status_reg`, `vin_uv`, `iin_ua`, `vbat_uv`, `ichg_ua`).
+- **Root cause of `(deleted)` `/tmp/deck.log` & `/tmp/rudder.log`**:
+  `systemd-tmpfiles-clean.timer` fired at `19:05:32 UTC` (15 min post-boot);
+  `/usr/lib/tmpfiles.d/tmp.conf` (`q /tmp 1777 root root 10d`) deleted both
+  files because they had pre-NTP `1970-01-01` timestamps (`> 10d` old after
+  clock stepped to `2026-12-20`).
+- **Fix**: installed `/etc/tmpfiles.d/omnipha-ui.conf` (`x /tmp/deck.log`,
+  `x /tmp/rudder.log`, verified with `systemd-tmpfiles --clean --dry-run` and
+  across reboot).
+
+### `deck` battery UI (`show-battery-percentage` + `PENDING_CHARGE` eval)
+
+- Installed `/usr/share/glib-2.0/schemas/99_cph2207-battery.gschema.override`
+  (`org.gnome.desktop.interface show-battery-percentage=true`), compiled with
+  `glib-compile-schemas /usr/share/glib-2.0/schemas/`. Persisted across
+  `omnipha-ui.service` restart and across reboot; visually verified `100%` +
+  battery-charged icon in `/root/shot-i25-pct.png` (`24K`) and
+  `/root/shot-i25-mp2650.png` (`24K`, kept off git).
+- Evaluated minimal `deck` patch on local branch `fix/battery-pending-charge`
+  (commit `c2064af`, branched off untouched `main` `0598b9f`; **not** pushed
+  to `omnipha/deck` `main`):
+  - `src/battery-manager.c`: treat `UP_DEVICE_STATE_PENDING_CHARGE` alongside
+    `UP_DEVICE_STATE_CHARGING` (`2` insertions, `1` deletion) so paused/plugged
+    states below `100%` keep the `-charging-symbolic` indicator (and `100%`
+    resolves to `battery-level-100-charged-symbolic`).
+  - Non-destructive compile check against `/root/src/deck/_build` compile
+    flags into `/tmp/battery-manager-pending-test.o`: `COMPILE_RC=0` (`51K`,
+    zero warnings). Full `xvfb-run meson test` was not run (`meson`/`ninja`
+    absent on host; live `/root/src/deck/_build` left untouched).
+
+### Strictly read-only `mp2650_telemetry` driver (`9b9a3f620` + `626df16b4`)
+
+- **Clear-on-read audit**: vendor `oplus_hal_mp2650.{h,c}` and MPS MP2650
+  datasheet confirm `REG13h` (status), `REG15h` (rev), and `REG16h..0x29h`
+  (10-bit ADCs) are read-only with no destructive side effects. **`REG14h`
+  (`FAULT`) is latched/clear-on-read** (read-twice protocol clears latched
+  bits on first read), so the driver **intentionally never reads `REG14h`**
+  and contains **zero** I2C register writes.
+- Added `drivers/power/supply/mp2650_telemetry.c`
+  (`CONFIG_CHARGER_MP2650_TELEMETRY=m`, `checkpatch.pl`: `0` errors; `1`
+  expected missing-binding warning for `mps,mp2650`), single-line `.config`
+  delta (`+CONFIG_CHARGER_MP2650_TELEMETRY=m`), and `charger@5c`
+  (`compatible = "mps,mp2650"`) under `&i2c5` in `sm8250-oppo-cph2207.dts`
+  (`make W=1`: `0` board-DTS warnings).
+- **Boot-verified on `7.3.9-g626df16b475b`** (`reboot bootloader` `dev -> 007`
+  in `7 s`, `fastboot boot` `2.400 s / 0.093 s`, NCM `7 s`, SSH `3 s`):
+  - `dmesg`: `mp2650-telemetry 5-005c: read-only telemetry ready (status=0x3b
+    rev=0x1d; REG14h fault skipped)` (captured active pulse at probe, settled
+    to `0x0f` shortly after).
+  - `/sys/class/power_supply/mp2650-charger` (`USB`, read-only): `online=1`,
+    `status=Full`, `voltage_now=4900000` uV, `current_now=456250` uA,
+    `constant_charge_voltage=8537500` uV, `constant_charge_current=0` uA,
+    `power_now=1625000` uW.
+  - `/sys/bus/i2c/devices/5-005c/` (all `-r--r--r--`): `vbat_uv=8537500`,
+    `vsys_uv=8575000`, `ichg_ua=0`, `vin_uv=4950000`, `iin_ua=475000`,
+    `psys_uw=1875000`, `idsg_ua=25000`, `status_reg=0x0f`, `rev_reg=0x1d`.
+  - Coexistence verified: `bq28z610-0` (`8555000` uV, `16000` uA, `100%`,
+    `Charging`, `charge_full=1355000` uAh / `60.9%` SOH after dynamic IT
+    update), `pm8150b-charger` (`online=1`, `usb_type=SDP`, `5031472` uV,
+    `0` uA, `0x1042=0x00`), `upower -d` (`DisplayDevice` `100%` `charging`,
+    both `line_power_*` `online: yes`), `is-system-running=running`,
+    `mb014-net-watchdog.service` `Result=success` (`0`), `/sys/fs/pstore`
+    empty, `wlp1s0` default route (`metric 400`), `usb0` `metric 1000` +
+    `a600000.usb` `configured`, `omnipha-ui.service` `active`, `/tmp/deck.log`
+    and `/tmp/rudder.log` present (not deleted).
+
+### Read-only Bluetooth & Audio inventory (zero writes/binds)
+
+| Subsystem | Present (HW / DTS / config) | Missing / needed |
+|---|---|---|
+| **Bluetooth (QCA6390)** | `qca6390_pmu` has `bt-enable-gpios = <&tlmm 21>` + `vreg_pmu_btcmx_0p85` (LDO4); `sm8250.dtsi` has `uart6: serial@998000` (`qup_uart6_default`, gpio16–19, matches `dtb12` `qupv3_se6_4uart_pins`); `CONFIG_BT_QCA=m`, `CONFIG_BT_HCIUART=m`, `CONFIG_BT_HCIUART_SERDEV=y`, `CONFIG_BT_HCIUART_H4=y`, `CONFIG_BT_HCIUART_QCA=y` | `uart6` + `bluetooth` serdev node disabled/absent in `sm8250-oppo-cph2207.dts`; `/dev/ttyHS*` & `/sys/bus/serial/devices/` empty; `rfkill` shows only `phy0` (WLAN); `/lib/firmware/qca/` missing on `/dev/sda11` (and absent from `super-ro/vendor-fw/`) |
+| **Audio (ADSP / Bolero / WCD938x / amps)** | `adsp_mem` (`0x91b00000`) in board DTS; `smp2p-adsp` + `adsp-rpc-remote-heap` live; `qupv3_id_2` enabled (shares bus with `i2c15`); `dtb12` `i2c@884000` (`&i2c15`) lists `fsa4480@42`, `tfa98xx@35`/`@34` (`vdd=pm8150_s4` `1.8 V`, already `vreg_s4a_1p8`), `ak4376@10` (`pdn=gpio140`); `dtbo26` lists `bolero-cdc`, `swr0/1/2` (`3250000`/`3210000`/`3230000`), `wcd938x-codec` + RX/TX slaves (`wsa881x` entries also appear in MTP-derived `dtbo26`); configs enabled: `QDSP6=y`, `SM8250=m`, `WCD938X{,_SDW}=m`, `TFA987X=m`, `Q6V5_PAS=m`, `SOUNDWIRE_QCOM=m`, `FSA4480=y`, `LPASS_LPI=m`, `PD_MAPPER=y` | `/dev/snd` has only `timer` (no soundcards); `3370000.codec` deferred (`va_macro: unable to get macro clock`); `adsp` (`remoteproc@17300000`), `i2c15` (`fsa4480`/`tfa98xx`/`ak4376`), `bolero`/SoundWire/`wcd938x`/`sound` nodes absent in `sm8250-oppo-cph2207.dts`; `adsp.mbn` missing from `/lib/firmware/qcom/sm8250/oppo/cph2207/` (and `super-ro/vendor-fw/`); `CONFIG_SND_SOC_AK4375` unset (`ak4376` DAC) |
+
 Related issues: `#8`, `#9`, `#10`, `#18`, `#19`, `#20`, `#21`, `#23`, `#24`, `#25`.
+
+## 2026-12-23T01:39Z — Acceptance evidence for `#19`, `#20`, and `#23` (no reboot)
+
+Supervisor-measured on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`,
+`SM8250` / `kona`, serial redacted; no root, no flashing, no reboot, no MACs,
+SSIDs, BSSIDs, or pairing data). Same boot recorded above:
+
+- **Kernel / boot**: `7.3.9-g626df16b475b` (branch `mb014-bringup`, boot
+  `2026-12-20 19:42`, uptime `2d5h57m`).
+- **Device identity & cmdline**:
+  - `/proc/device-tree/model` = `"Qualcomm Technologies, Inc. kona MTP"`.
+  - Cmdline includes `androidboot.prjname=20828`,
+    `project_codename=instantnoodle`, `oplus.brand=OnePlus`,
+    `console=tty0 fbcon=nodefer`,
+    `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+    `androidboot.panel_err=0`.
+  - `omnipha-ui.service`: `active`.
+
+### `#20` — Native DRM display (`card1-DSI-1`) & source backing
+
+- **Measured DRM / fbdev**:
+  - `/sys/class/drm`: `card1`, `card1-DSI-1`, `card1-Writeback-1`, `renderD128`.
+  - `/sys/class/graphics/fb0` -> `.../ae01000.display-controller/graphics/fb0`.
+  - Cmdline:
+    `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+    `androidboot.panel_err=0`.
+- **Acceptance path discrepancy**: `#20` acceptance names `/dev/dri/card0`;
+  the measured native DRM node is **`card1`**, and the panel connector is
+  **`card1-DSI-1`** (`card0` was only the earlier pre-MDSS `simpledrm` node
+  from `2026-12-20`).
+- **Repo source backing** (unchanged between running commit `626df16b475b` and
+  `c8efaebc0425`):
+  - `arch/arm64/boot/dts/qcom/sm8250.dtsi`:
+    - `mdss: display-subsystem@ae00000` (`qcom,sm8250-mdss`, line `4696`)
+    - `mdss_mdp: display-controller@ae01000` (`qcom,sm8250-dpu`, line `4729`)
+    - `mdss_dsi0: dsi@ae94000` (`qcom,sm8250-dsi-ctrl`, `qcom,mdss-dsi-ctrl`,
+      line `4883`; `mdss_dsi0_out` line `4935`)
+    - `mdss_dsi0_phy: phy@ae94400` (`qcom,dsi-phy-7nm`, line `4960`)
+  - `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`:
+    - `&mdss` (line `517`): `status = "okay";`
+    - `&mdss_dsi0` (line `521`): `vdda-supply = <&vreg_l9a_1p2>;`
+      (`pm8150_l9`), `status = "okay";`
+    - `display_panel: panel@0` (line `526`): `compatible = "oppo,amb655xl08";`,
+      `reg = <0>;`, `width-mm = <68>;`, `height-mm = <152>;`,
+      `reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;`,
+      `vddio-supply = <&vreg_l14a_1p8>;`, `vdd-supply = <&vreg_l13a_3p008>;`,
+      `vout-supply = <&vreg_l2c_1p12>;`, `pinctrl-names = "default", "sleep";`,
+      `pinctrl-0 = <&panel_reset_default &panel_vout_default
+      &panel_avdd_default &panel_vsync>;`,
+      `pinctrl-1 = <&panel_reset_suspend &panel_vout_suspend &panel_vsync>;`,
+      `panel_in` -> `&mdss_dsi0_out`
+    - `&mdss_dsi0_out` (line `560`): `data-lanes = <0 1 2 3>;`,
+      `remote-endpoint = <&panel_in>;`
+    - `&mdss_dsi0_phy` (line `566`): `vdds-supply = <&vreg_l5a_0p88>;`,
+      `status = "okay";`
+    - Panel pinctrl states under `&tlmm` (lines `638–689`):
+      `panel_avdd_default` (`gpio61`, `gpio`, `drive-strength = <8>`,
+      `bias-disable`, `output-high` — marked `UNVERIFIED` in DTS),
+      `panel_reset_default` (`gpio75`, `drv 8`, `bias-disable`),
+      `panel_reset_suspend` (`gpio75`, `drv 2`, `bias-pull-down`),
+      `panel_vout_default` (`gpio8`, `drv 8`, `bias-disable`, `output-high` —
+      `output-high` marked `UNVERIFIED` in DTS),
+      `panel_vout_suspend` (`gpio8`, `drv 2`, `bias-pull-down`),
+      `panel_vsync` (`gpio66`, `mdp_vsync`, `drv 2`, `bias-pull-down`).
+  - Panel driver: `drivers/gpu/drm/panel/panel-samsung-amb655x.c` (driver name
+    `panel-amb655x`, line `710`; `CONFIG_DRM_PANEL_SAMSUNG_AMB655X=y` in
+    `arch/arm64/configs/omnipha_sm8250_defconfig:4932`; `amb655x_of_match` line
+    `701` binds `"oppo,amb655xl08"` to `amb655xl08_oppo_desc`, line `682`,
+    exposing `1080x2400` at `90 Hz` preferred and `60 Hz`, `68x152 mm`, DSC
+    1.1, backlight `max=4095` / `default=400`, `12 ms` supply delays).
+- **Panel identity scope**: only what DTS/`STATUS.md` already assert
+  (`panel-amb655x` / `AMB655XL08` `1080x2400`). No additional panel identity is
+  claimed.
+- **Unmeasured / owner- or root-gated**: physical panel visual/camera
+  confirmation of console or DRM test pattern on `2026-12-23`; hardware
+  confirmation of `panel_avdd_default` (`gpio61`) and `panel_vout_default`
+  (`gpio8` `output-high`); reconciliation of `#20` acceptance wording (`card0`
+  vs measured `card1`).
+
+### `#19` — Text console & `pstore` (measured halves separated)
+
+- **Text console half (measured)**:
+  - Cmdline contains `console=tty0 fbcon=nodefer`.
+  - `/proc/consoles` lists `tty0` (and `ramoops-1`).
+  - `/sys/class/graphics/fb0` -> `.../ae01000.display-controller/graphics/fb0`.
+  - `arch/arm64/configs/omnipha_sm8250_defconfig`: `CONFIG_DRM_SIMPLEDRM=y`
+    (line `5002`), `CONFIG_FRAMEBUFFER_CONSOLE=y` (line `5124`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y` (line `5126`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_ROTATION=y` (line `5127`),
+    `CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER` unset (line `5128`).
+- **`pstore` / `ramoops` half (measured)**:
+  - Mount: `none on /sys/fs/pstore type pstore (rw,relatime)`.
+  - Module dir: `/sys/module/ramoops` present (`drivers`, `parameters`,
+    `uevent`).
+  - Console: `ramoops-1` listed in `/proc/consoles` (`fs/pstore/platform.c:414`
+    registers the console under `psinfo->name`; `fs/pstore/ram.c:446` sets
+    `.name = "ramoops"`).
+  - DTS (`arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts:279-287`):
+    `ramoops@b0000000`, `compatible = "ramoops"`,
+    `reg = <0x0 0xb0000000 0x0 0x400000>`, `record-size = <0x40000>`,
+    `console-size = <0x40000>`, `ftrace-size = <0x40000>`,
+    `pmsg-size = <0x200000>`, `no-map;`.
+  - `omnipha_sm8250_defconfig:8160-8166`: `CONFIG_PSTORE=y`,
+    `CONFIG_PSTORE_COMPRESS=y`, `CONFIG_PSTORE_CONSOLE=y`,
+    `CONFIG_PSTORE_PMSG=y`, `CONFIG_PSTORE_RAM=y`; `CONFIG_PSTORE_FTRACE` is
+    unset (so `ftrace-size = <0x40000>` is reserved in DTS but unused).
+  - Earlier warm-panic persistence (`console-ramoops-0`, `dmesg-ramoops-0`,
+    `pmsg-ramoops-0`) was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`,
+    not re-triggered on `7.3.9-g626df16b475b`.
+- **Initramfs status-screen half**: **NOT MEASURED on the panel** (earlier
+  `2026-12-20` `/dev/vcs1` and `/dev/fb0` hash checks were remote only; not
+  upgraded to met).
+- **Unmeasured / owner- or root-gated**: owner view or camera capture of
+  kernel messages and initramfs status screen on the physical panel;
+  warm-panic `pstore` capture/recovery on `7.3.9-g626df16b475b` (reboot-gated).
+
+### `#23` — Debian `trixie` PID 1, `apt`, routes, and watchdog
+
+- **Acceptance 1 (measured; route differs from issue wording)**:
+  - PID 1 = `/sbin/init` (`systemd`).
+  - `/etc/os-release`: `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"`.
+  - Rootfs: `/dev/sda11` (`221G` ext4).
+  - `apt-get -s upgrade`: `rc=0`, resolves `login.defs`
+    `1:4.17.5-0+deb13u1` and `passwd` from `Debian-Security:13/stable-security`.
+  - **Measured route**: `default via 192.168.178.1 dev wlp1s0 metric 400 (UP)`.
+    `apt` resolved over **`wlp1s0`**, NOT the NCM (`usb0`) route.
+- **Acceptance 2 (measured; link/unit state noted)**:
+  - `usb0` retains `172.16.42.1/24` (prior `2026-12-20` boots verified
+    key-only SSH on `172.16.42.1`; live SSH reachability over `usb0` was not
+    exercised during this `NO-CARRIER` snapshot).
+  - `mb014-net-watchdog.service` (600 s boot-time connectivity watchdog) is
+    present and exited `Main PID 297 status=0/SUCCESS`, currently
+    **`inactive (dead)` since `1970-01-01`** (pre-NTP wall-clock timestamp;
+    disarms once healthy at boot).
+- **Network / UDC state (`2026-12-23T01:39Z`)**:
+  - `default via 192.168.178.1 dev wlp1s0 metric 400 (UP)`
+  - `default via 172.16.42.2 dev usb0 metric 1000 linkdown`
+  - `usb0` `172.16.42.1/24` `NO-CARRIER`, UDC `state=default`
+  - `omnipha-ui.service`: `active`
+- **Unmeasured / owner- or root-gated**: `apt` over the NCM (`usb0`) route
+  (currently `NO-CARRIER` / UDC `state=default`; requires USB host link); live
+  SSH session over `172.16.42.1` on `2026-12-23`; non-simulated `apt-get upgrade`
+  (root-gated); physical USB-C cable replug; RAM-loop acceptance wording vs
+  persistent `/dev/sda11` boot; post-boot dead-link watchdog trigger (boot-time
+  unit is `inactive (dead)` once healthy).
+
+### Discrepancies / contradictions recorded (not edited away)
+
+1. `/proc/device-tree/model` reads `"Qualcomm Technologies, Inc. kona MTP"`,
+   whereas `sm8250-oppo-cph2207.dts:40` sets `model = "OPPO Find X3 Neo"`
+   (known `dtbo-empty-20828-fixups.img` root-property override).
+2. Cmdline reports `androidboot.prjname=20828`,
+   `project_codename=instantnoodle`, `oplus.brand=OnePlus`, and
+   `msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd`,
+   whereas `sm8250-oppo-cph2207.dts` uses `compatible = "oppo,cph2207"` and
+   `compatible = "oppo,amb655xl08"` (DTBO 26 `20135` / `AMB655XL08`).
+3. `#20` acceptance names `/dev/dri/card0`; measured native DRM node is `card1`
+   (`card1-DSI-1`).
+4. `#23` acceptance 1 names `apt` over the NCM route; at `2026-12-23T01:39Z`
+   the active default route is `wlp1s0` (`metric 400`), while `usb0` is
+   `NO-CARRIER` (`metric 1000 linkdown`, UDC `state=default`).
+5. `mb014-net-watchdog.service` is `inactive (dead)` since `1970-01-01`
+   (pre-NTP wall-clock timestamp; exited `Main PID 297 status=0/SUCCESS`).
+
+## 2026-12-28 `#26` — QCA6390 Bluetooth firmware & `bluez` staging, `rom_ver` derivation, and dtschema re-check
+
+Recorded on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted), running kernel `7.3.9-g626df16b475b` (branch
+`mb014-bringup`, staging runbook commit `e73e0e87a334`,
+[bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), measured
+unprivileged `2026-12-28T01:13Z-01:16Z` with no reboot, no root, no flashing,
+no `dmesg`, no `/lib/firmware` writes, no MACs/SSIDs/BSSIDs/pairing data).
+Bluetooth hardware remains unmeasured on the running kernel (`/sys/class/bluetooth/`,
+`/sys/bus/serial/devices/`, `998000.serial`, `/lib/firmware/qca` absent;
+`rfkill0` = `phy0` WLAN only; `bluez` not installed).
+
+### Staged artifacts (unprivileged; source: `e73e0e87a334`)
+
+| Staged Path | Size (bytes) | SHA-256 |
+|---|---:|---|
+| `/var/tmp/mb014-fw/qca/htbtfw20.tlv` | `210704` | `3fbe07f93d170b1483c1c7f71bdfd6c98862281bfc10898b8cd537b700f688ec` |
+| `/var/tmp/mb014-fw/qca/htnv20.bin` | `5857` | `a4c0cbafc102998805679a2947aa82dd3b0abf1a1c0b372f1630b8ea327e2e8a` |
+| `/home/user/.openclaw/workspace/bluez_5.82-1.1_arm64.deb` | `1279600` | `be1d24dd87fd6cd1b45431cd517bf103fffec026aee42fbeab3533633b546ac4` |
+| `/var/tmp/mb014-bluez/usr/bin/bluetoothctl` | `670464` | `ddf9221d38e287bc0e85083d77bb91f86b1c31f55bbef9ae767d8161d6b93380` |
+
+### `rom_ver` `0x0200` filename derivation
+
+- `sm8250-oppo-cph2207.dts` sets no `firmware-name` property on
+  `qcom,qca6390-bt`, so `qca_uart_setup()` (`drivers/bluetooth/btqca.c:763-777`,
+  `792-795`, `885-888`) derives filenames from `soc_ver = get_soc_ver(ver.soc_id,
+  ver.rom_ver)` (`drivers/bluetooth/btqca.h:51-52`):
+  `rom_ver = ((soc_ver & 0x00000f00) >> 0x04) | (soc_ver & 0x0000000f)`.
+- Expected `le16_to_cpu(ver.rom_ver) = 0x0200` (matching `rom_build=0x0200` in
+  `htbtfw20.tlv`) yields `rom_ver = ((0x0200 & 0x0f00) >> 4) | (0x0200 & 0x000f) = 0x20`,
+  producing `qca/htbtfw20.tlv` and `qca/htnv20.bin` (no board-ID suffix for
+  `QCA_QCA6390`).
+- Live `ver.soc_id` / `ver.rom_ver` on unit `mb014` remain **unmeasured** until
+  a kernel + DTB carrying `7afdfc354eee` is booted.
+
+### dtschema validation re-check (`qcom,qca6390-bt`, DTS unchanged since `2026-12-21`)
+
+- **Unchanged inputs since `2026-12-21`:** `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`
+  (last modified `a101e0fef5ee`, `2026-12-21 03:16:26 +0000`; `uart6`/`bluetooth`
+  unchanged since `7afdfc354eee`, `2026-12-21 00:16:18 +0000`),
+  `Documentation/devicetree/bindings/net/bluetooth/qcom,qca6390-bt.yaml`
+  (unchanged since Linux `v7.3.9` import `1dc40cd65935`), and `include/dt-bindings/`
+  have zero commits since `a101e0fef5ee` (`2026-12-21`). Therefore this is a
+  reproducibility re-check against the unchanged `2026-12-21` validation
+  ([dtschema-validation.md](dtschema-validation.md),
+  [dtb-pre-existing-findings.md](dtb-pre-existing-findings.md)), **not** a fresh
+  validation pass of modified DTS content.
+- **Commands (`2026-12-28`, unprivileged, `~/.local/bin/dt-validate` `dtschema 2026.12` on `python3.13`, `/usr/bin/cpp`, `/usr/bin/dtc`):**
+  - Preprocessed `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts` with
+    `/usr/bin/cpp -nostdinc -I include -I arch/arm64/boot/dts -I scripts/dtc/include-prefixes -undef -D__DTS__ -x assembler-with-cpp`
+    and compiled with `dtc -O dtb -b 0 -i arch/arm64/boot/dts/qcom` (standard
+    unit-address/graph warnings suppressed) into a scratch DTB: `123527` bytes,
+    SHA-256 `2ea832166063be437bab654f50e75554b0634a7ff0f660efaf52ca67afb3d4b6`
+    (byte-for-byte identical to the `2026-12-21` DTB in `/tmp/cph2207-dtb-findings`).
+  - Re-checked against `/tmp/cph2207-dtb-findings/Documentation/devicetree/bindings/processed-schema.json`
+    (`5793` entries, built `2026-12-21 04:19`, SHA-256
+    `95eafc51ef6f50069cd92293012b5b24912d046f98159eb95fc8be918e60f426`, includes
+    `http://devicetree.org/schemas/net/bluetooth/qcom,qca6390-bt.yaml`):
+    - `dt-validate -s .../processed-schema.json -l qcom,qca6390-bt.yaml <dtb>`: `exit 0`, `0` diagnostics
+    - `dt-validate -m -s .../processed-schema.json -l qcom,qca6390-bt.yaml <dtb>`: `exit 0`, `0` diagnostics
+    - `dt-validate -s .../processed-schema.json -l qcom,qca6390-bt.yaml --json-output <json> <dtb>`: `exit 0`, `[]`
+    - `dt-validate -m -u Documentation/devicetree/bindings -s .../processed-schema.json <dtb>`: `exit 0`, `0` diagnostics
+  - Decompiled DTB confirms `serial@998000` (`status = "okay"`) with child
+    `bluetooth` (`compatible = "qcom,qca6390-bt"`) and all six `qca6390_pmu`
+    supplies (`vddrfacmn`, `vddaon`, `vddbtcmx`, `vddrfa0p8`, `vddrfa1p2`, `vddrfa1p7`).
+  - Note: `dtschema 2026.12` exits `0` even on diagnostics, so pass status relies
+    on `0` diagnostic lines and `[]` JSON output.
+
+### Remaining gates (`#26`)
+
+- **Root-gated:** install `htbtfw20.tlv` and `htnv20.bin` (`0644 root:root`) into
+  `/lib/firmware/qca/`, install `bluez_5.82-1.1_arm64.deb` and enable
+  `bluetooth.service`, install matching `/lib/modules/<new-release>/` modules
+  (`btqca`, `hci_uart`), and read `journalctl -k` after boot.
+- **Host/boot-gated (owner approval & recovery path required):** build and
+  `fastboot boot` the `mb014-bringup` kernel + DTB carrying `7afdfc354eee`
+  (`uart6` + `qcom,qca6390-bt`), then verify live `ver.soc_id` / `ver.rom_ver`,
+  `hci0`, and `rfkill` state/toggling (plus BT scan/pairing).
+
+## 2026-12-28 `#25` — Battery acceptance paths, live sysfs snapshot, and audited `deck` artifact
+
+Recorded on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted), running kernel `7.3.9-g626df16b475b` (branch
+`mb014-bringup`, runbook commit `a95ef196e83e`,
+[battery-acceptance-paths.md](battery-acceptance-paths.md), measured
+unprivileged `2026-12-28T01:13Z-01:16Z` with no reboot, no root, no flashing,
+no `dmesg`, no `/usr/libexec/deck` modification, no USB/NCM or lock-screen
+changes, no MACs/SSIDs/BSSIDs/pairing data).
+
+### Acceptance name mapping
+
+`/sys/class/power_supply/battery` and `/sys/class/power_supply/usb` are
+**absent** on this unit. The real `power_supply` nodes are:
+
+- `bq28z610-0` (`Battery`, `i2c-16@0x55`)
+- `mp2650-charger` (`USB`, `i2c-5@0x5c`, running `mp2650_telemetry` on
+  `7.3.9-g626df16b475b`)
+- `pm8150b-charger` (`USB`, `qcom,monitor-only`, `charging_enabled=0`)
+
+### Live sysfs snapshot (`2026-12-28T01:15:45+00:00`, source: `a95ef196e83e`)
+
+| Node | Key live values |
+|---|---|
+| `bq28z610-0` | `status=Not charging`, `capacity=100`, `voltage_now=8562000` uV, `current_now=0` uA, `charge_full=1347000` uAh, `charge_now=1344000` uAh, `charge_full_design=2225000` uAh, `cycle_count=846`, `temp=243` |
+| `mp2650-charger` | `online=1`, `status=Full`, `voltage_now=4875000` uV, `current_now=375000` uA, `constant_charge_voltage=8550000` uV, `constant_charge_current=0` uA, `power_now=1875000` uW |
+| `pm8150b-charger` | `online=1`, `status=Not charging`, `voltage_now=4996192` uV, `current_now=0` uA, `usb_type=Unknown SDP [DCP] CDP C PD PD_PPS`, `charging_enabled=0`, `float_voltage_cfg=0x4d (4370000 uV)` |
+
+`upower -d` (`1.90.9`, `2026-12-28T01:13Z`): `DisplayDevice` `fully-charged`,
+`100%`, `energy-rate=0 W`; `line_power_mp2650_charger` and
+`line_power_pm8150b_charger` both `online=yes`; `show-battery-percentage=true`.
+
+### `deck` binary SHA-256 values (install NOT performed; root-gated)
+
+| Path | Size (bytes) | Mode / Owner | SHA-256 | State |
+|---|---:|---|---|---|
+| `/var/tmp/deck-build-usr/src/deck` | `10991096` | `0700` `user:user` | `f4152cc4f8c6cec781276053addc48f4d9a93902b8f7f700b011c9ff1fcdb61e` | Audited staged build (not installed; root-gated) |
+| `/usr/libexec/deck` | `10815864` | `0755` `root:root` | `e32420dcb7d12c32d74b5fc7e6007512d9a00579a6c808d2cdb7e7b0b8a8b174` | Installed pre-fix binary (untouched) |
+
+The `deck` install was **not** performed and remains **root-gated** (along with
+installing matching `/lib/modules/<new-release>/` modules when booting the HEAD
+kernel). Full `mp2650.c` (`2f93d0bc5399`) and `simple-battery` /
+`power-supplies` DT (`fdbe92bf6c2a`) verification remain host/boot-gated;
+wall-charger swap and visual `PENDING_CHARGE` check below `100%` remain
+owner-measured.
+
+## 2026-12-28 #20 — Display DRM node reconciliation and read-only blanked-panel observation
+
+Measured unprivileged and strictly read-only on one OPPO Find X3 Neo
+(`CPH2207EEA`, unit `mb014`, `SM8250` / `kona`, serial redacted) at
+`2026-12-28T02:16:44Z`, branch `mb014-bringup` (`848aee154174`). No root, no
+flashing, no reboot, no `dmesg`, no `/lib/firmware` or `/usr/libexec/deck`
+access, no `modetest`, no DPMS/blank/unblank or backlight writes, no service
+restarts/stops (`omnipha-ui.service`, `seatd`, `keel`, `deck`, `rudder`), no
+lock-screen or USB changes, and no MACs/SSIDs/BSSIDs/pairing data.
+
+- **Kernel / boot identity**:
+  - `uname -r`: `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`)
+  - `/proc/sys/kernel/random/boot_id`: `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`
+  - `uptime`: `02:16:44 up 7 days,  6:34,  0 users,  load average: 0.44, 0.21, 0.11`
+  - `/proc/uptime`: `628446.41 4960813.03`
+
+### `/dev/dri` listing (modes) and `by-path` symlink targets
+
+```text
+/dev/dri:
+total 0
+drwxr-xr-x  3 root root        100 Jan  1  1970 .
+drwxr-xr-x 16 root root       5740 Jan  1  1970 ..
+drwxr-xr-x  2 root root         80 Jan  1  1970 by-path
+crw-rw----  1 root video  226,   1 Jan  1  1970 card1
+crw-rw----  1 root render 226, 128 Jan  1  1970 renderD128
+
+/dev/dri/by-path:
+total 0
+drwxr-xr-x 2 root root  80 Jan  1  1970 .
+drwxr-xr-x 3 root root 100 Jan  1  1970 ..
+lrwxrwxrwx 1 root root   8 Jan  1  1970 platform-ae01000.display-controller-card -> ../card1
+lrwxrwxrwx 1 root root  13 Jan  1  1970 platform-ae01000.display-controller-render -> ../renderD128
+```
+
+### `/sys/class/drm/*` entries
+
+| Entry | Type / target | `status` | `enabled` | `dpms` | `modes` | Notes |
+|---|---|---|---|---|---|---|
+| `card1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1` | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `dev=226:1`, `DEVNAME=dri/card1`, `DEVTYPE=drm_minor` |
+| `card1-DSI-1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1/card1-DSI-1` | `connected` | `disabled` | `Off` | `1080x2400`, `1080x2400` | `DEVTYPE=drm_connector`, `connector_id=36` |
+| `card1-Writeback-1` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card1/card1-Writeback-1` | `unknown` | `disabled` | `On` | `<empty>` | `DEVTYPE=drm_connector`, `connector_id=38` |
+| `renderD128` | `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/renderD128` | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `dev=226:128` |
+| `version` | regular file (`-r--r--r--`) | `<absent>` | `<absent>` | `<absent>` | `<absent>` | `drm 1.1.0 20060810` |
+
+`card1-DSI-1/modes` prints `1080x2400` twice because `amb655xl08_modes[]`
+(`drivers/gpu/drm/panel/panel-samsung-amb655x.c:484-513`) defines two
+`1080x2400` modes (`90 Hz` preferred and `60 Hz`), while `modes_show()`
+(`drivers/gpu/drm/drm_sysfs.c:279-295`) prints `mode->name`, formatted by
+`drm_mode_set_name()` (`drivers/gpu/drm/drm_modes.c:1270-1277`) as `%dx%d`
+without refresh rate.
+
+### Backlight node (`/sys/class/backlight/ae94000.dsi.0`)
+
+- Symlink target: `../../devices/platform/soc@0/ae00000.display-subsystem/ae94000.dsi/ae94000.dsi.0/backlight/ae94000.dsi.0`
+- `type`: `raw`
+- `max_brightness`: `4095`
+- `brightness`: `400`
+- `bl_power`: `4` (sysfs mtime `Dec 21 18:20`)
+- `scale`: `unknown`
+- `actual_brightness`: `rc=1`, exact error:
+  `cat: /sys/class/backlight/ae94000.dsi.0/actual_brightness: Invalid argument`
+
+### Acceptance path reconciliation (`card0` vs `card1`)
+
+- **`/dev/dri/card0` does not exist on this unit.**
+- **`/dev/dri/card1`** is the `msm_dpu` DRM card node (bound to
+  `ae01000.display-controller`, with connector `card1-DSI-1` and render node
+  `/dev/dri/renderD128`).
+- **Minimal correction** to make the `#20` acceptance path resolvable (issue
+  not edited): replace `/dev/dri/card0` with `/dev/dri/card1` or with the
+  stable path `/dev/dri/by-path/platform-ae01000.display-controller-card`
+  (which resolves to `../card1`).
+
+### Read-only observation: `enabled=disabled` + `dpms=Off` + `bl_power=4` + `brightness=400`
+
+- `omnipha-ui.service` and `seatd.service` are both `active` (live `seatd`
+  PID `387`, `keel` PID `458`, `deck --unlocked` PID `489`, `rudder --replace`
+  PID `490` observed read-only; no services touched). `/sys/class/graphics/fb0/blank`
+  also reads `4` (sysfs mtime `Dec 21 18:20`, matching `bl_power`).
+- From kernel source alone, the coexistence of `bl_power=4`, `brightness=400`,
+  and `actual_brightness` returning `-EINVAL` is internally consistent with a
+  disabled/powered-down panel:
+  - `bl_power=4` is `BACKLIGHT_POWER_OFF` (`include/linux/backlight.h:202`;
+    same numeric value as `FB_BLANK_POWERDOWN = VESA_POWERDOWN + 1 = 4`,
+    `include/uapi/linux/fb.h:311`, `include/uapi/linux/vesa.h:13`).
+  - `drm_panel_disable()` (`drivers/gpu/drm/drm_panel.c:327`) calls
+    `backlight_disable()` (`include/linux/backlight.h:330-339`), which sets
+    `bd->props.power = BACKLIGHT_POWER_OFF` and `BL_CORE_FBBLANK` **without
+    altering `bd->props.brightness`** (so `brightness` stays at `400`, matching
+    `amb655xl08_oppo_desc.default_brightness = 400` in
+    `drivers/gpu/drm/panel/panel-samsung-amb655x.c:690`, while
+    `backlight_get_brightness()` at `include/linux/backlight.h:369-375` returns
+    `0` whenever `backlight_is_blank()` is true).
+  - Reading `actual_brightness` invokes `actual_brightness_show()`
+    (`drivers/video/backlight/backlight.c:244-254`) ->
+    `amb655x_bl_get_brightness()`
+    (`drivers/gpu/drm/panel/panel-samsung-amb655x.c:551-565`) ->
+    `mipi_dsi_dcs_get_display_brightness_large()` -> `dsi_host_transfer()`
+    (`drivers/gpu/drm/msm/dsi/dsi_host.c:1776-1783`), which returns `-EINVAL`
+    immediately when `!msm_host->power_on`.
+- **Retraction (superseded by `2026-12-28 #28` below):** this section
+  previously stated that the blanked-panel cause could not be established
+  read-only. That statement is retracted: the blanked state (`bl_power=4` and
+  `fb0/blank=4` at `2026-12-21 18:20:49.93 +0000`) is attributable to the root
+  idle-blanking daemon `mb014-screen-blank.service` (active since
+  `2026-12-21 18:20:05 UTC`, `MainPID=622290`), whose `AddIdleWatch(300000)`
+  handler calls `org.gnome.ScreenSaver.SetActive(true)` and unblanks only from
+  `AddUserActiveWatch` `WatchFired` over the root-only `deck` session bus. See
+  `2026-12-28 #28` for the re-read evidence, the root-gated recovery command
+  set (not executed), and the durable-fix recommendation. Note that root's
+  journal for `MainPID=622290` is not readable unprivileged, and
+  unblanking/recovery plus visual confirmation remain root-/owner-gated; the
+  `2026-12-23` hardware check of `panel_avdd_default` (`gpio61`) and
+  `panel_vout_default` (`gpio8`) also remains pending.
+
+## 2026-12-28 #19 — Text console, fbcon, and pstore read-only re-measurement
+
+Measured unprivileged and strictly read-only on the same boot (`CPH2207EEA`,
+unit `mb014`, `SM8250` / `kona`, serial redacted) at `2026-12-28T02:16:44Z`,
+branch `mb014-bringup` (`848aee154174`), kernel `7.3.9-g626df16b475b`,
+`boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, uptime `7 days, 6:34`
+(`628446.41 s`). No root, no flashing, no reboot, no `dmesg`, no display state
+changes, no MACs/SSIDs/BSSIDs/pairing data.
+
+### `/proc/consoles` and `/proc/cmdline` (serial redacted)
+
+- `/proc/consoles`:
+  ```text
+  tty0                 -WU (EC  p  )    4:1
+  ramoops-1            -W- (E   p a)
+  ```
+- `/proc/cmdline` (`androidboot.serialno` redacted):
+  ```text
+  console=tty0 fbcon=nodefer ignore_loglevel clk_ignore_unused pd_ignore_unused panic=5 oops=panic qcom_pon.panic_mode=bootloader root=UUID=16535d32-2f49-4483-a5e7-e139c5c1ff5c reboot=panic_warm lk_version=V1.0 androidboot.startupmode=hard_reset androidboot.mode=normal printk.disable_uart=1 short_c_feature_sw_status=0 phx_rus_conf.main_on=1 phx_rus_conf.recovery_method=2 phx_rus_conf.kernel_time=240 phx_rus_conf.android_time=250 smooth_soc_switch=0 simcardnum.doublesim=1 androidboot.opt_sim_count=2 saupwk.en=1 androidboot.prjname=20828 esim.status=0 androidboot.verifiedbootstate=orange androidboot.keymaster=1  androidboot.bootdevice=1d84000.ufshc androidboot.fstab_suffix=default androidboot.boot_devices=soc/1d84000.ufshc androidboot.serialno=<redacted> androidboot.baseband=mdm msm_drm.dsi_display0=qcom,mdss_dsi_oplus20828samsung_amb655x_1080_2400_cmd: androidboot.panel_err=0 androidboot.dtbo_idx=0 androidboot.dtb_idx=0 androidboot.mode=fastboot androidboot.recoveryreason=000 androidboot.project_codename=instantnoodle androidboot.hw_version=0 androidboot.rf_version=10 androidboot.prj_version=20828 androidboot.platform_id=356 androidboot.platform_name=SM8250 androidboot.startupmode=hard_reset androidboot.enable_dm_verity=1 androidboot.at_location=factory androidboot.power_cut_test=0 androidboot.secboot=enabled androidboot.battery.absent=false androidboot.rpmb_enable=true androidboot.type=nonrelease androidboot.qe=1 androidboot.prmec=true androidboot.oplus.brand=OnePlus androidboot.cust=0
+  ```
+
+### `/sys/class/graphics/*` and `vtconsole`
+
+- `/sys/class/graphics/fb0`:
+  - symlink target: `../../devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/graphics/fb0`
+  - `device` symlink target: `../../../ae01000.display-controller`
+  - `dev`: `29:0` (`/proc/fb`: `0 msmdrmfb`)
+  - `name`: `msmdrmfb`
+  - `virtual_size`: `1080,2400`
+  - `mode`: `<empty>`
+  - `modes`: `U:1080x2400p-0`
+  - `bits_per_pixel`: `32`
+  - `stride`: `4352`
+  - `blank`: `4` (matches `bl_power=4` / `FB_BLANK_POWERDOWN` in `2026-12-28 #28`)
+  - `state`: `0`
+  - `console`: `<empty>`
+- `/sys/class/graphics/fbcon`:
+  - symlink target: `../../devices/virtual/graphics/fbcon`
+  - `virtual_size`, `modes`, `device`: `<absent>`
+  - `cursor_blink`: `0`, `rotate`: `0`
+- `/sys/class/vtconsole`:
+  - `vtcon0`: `name=(S) dummy device`, `bind=0`
+  - `vtcon1`: `name=(M) frame buffer device`, `bind=1`
+
+### `/sys/module/fbcon` and `/sys/fs/pstore` (unprivileged state)
+
+- `/sys/module/fbcon`: `ls: cannot access '/sys/module/fbcon': No such file or directory`.
+  In this kernel, `CONFIG_FB_CORE=y` and `CONFIG_FRAMEBUFFER_CONSOLE=y`
+  (`arch/arm64/configs/omnipha_sm8250_defconfig:5062,5124`), and
+  `drivers/video/fbdev/core/Makefile:16` links `fbcon.o` into built-in `fb-y`;
+  the corresponding sysfs directory is `/sys/module/fb` (containing
+  `parameters/lockless_register_fb`, mode `0400`, unreadable unprivileged:
+  `Permission denied`).
+- `/sys/fs/pstore`:
+  - `/proc/mounts`: `none /sys/fs/pstore pstore rw,relatime 0 0`
+  - `ls -ld /sys/fs/pstore`: `drwxr-x--- 2 root root 0 Jan  1  1970 /sys/fs/pstore`
+  - `ls -la /sys/fs/pstore`: `ls: cannot open directory '/sys/fs/pstore': Permission denied` (`rc=2`; directory entries unreadable unprivileged)
+  - `/sys/module/ramoops`: directory present (`drivers`, `parameters`, `uevent` mode `--w-------`)
+
+### Measured vs not measured on this boot (`2026-12-28`)
+
+- **Measured (read-only software/sysfs state)**:
+  - `console=tty0 fbcon=nodefer` present in `/proc/cmdline`.
+  - `tty0` (and `ramoops-1`) registered in `/proc/consoles`.
+  - `fb0` (`msmdrmfb`, `1080,2400`, `U:1080x2400p-0`, `32 bpp`, `stride=4352`,
+    `blank=4`) bound to `ae01000.display-controller`, with `vtcon1` (`frame buffer
+    device`) bound (`bind=1`).
+  - `/sys/class/graphics/fbcon` present (`cursor_blink=0`, `rotate=0`);
+    `/sys/module/fbcon` absent (`fbcon.o` built into `fb-y`, `/sys/module/fb`
+    present).
+  - `/sys/fs/pstore` mounted (`rw,relatime`, `drwxr-x--- root:root`, contents
+    not readable unprivileged) and `/sys/module/ramoops` present.
+  - Display panel is currently blanked (`card1-DSI-1` `enabled=disabled`,
+    `dpms=Off`, `bl_power=4`, `fb0/blank=4`; see `2026-12-28 #28` below).
+- **Not measured on this boot**:
+  - **Initramfs status screen is not measured** on this boot (and not measured
+    on the panel).
+  - **Any panel-visual confirmation** of text console output (kernel messages,
+    `tty0`, or initramfs status screen) is **not claimed** and is
+    **owner-gated** (and currently blocked by the blanked-panel state — panel
+    blanked by `mb014-screen-blank.service`, root-gated unblank per
+    `2026-12-28 #28` below; display state change prohibited here).
+  - `/sys/fs/pstore` contents (unprivileged `Permission denied`) and warm-panic
+    persistence on `7.3.9-g626df16b475b` (reboot-gated; prior warm-panic
+    persistence was measured on `2026-12-20` at `7.3.9-g03e7c126e8fe`).
+
+## 2026-12-28 #28 — Blank daemon root cause, root-gated recovery command set, and durable-fix recommendation
+
+Re-read unprivileged (`uid=10000`, `sudo -n` unavailable, no root) and
+strictly read-only on one OPPO Find X3 Neo (`CPH2207EEA`, unit `mb014`,
+`SM8250` / `kona`, serial redacted) at `2026-12-28T02:45:30Z` (confirming
+earlier supervisor evidence on the same boot), branch `mb014-bringup`
+(`926e07b9be34`), kernel `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20
+20:40:51 CET 2026 aarch64`), `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`,
+uptime `7 days, 7:02`. No flashing, no fastboot, no reboot, no `dmesg`, no
+writes to `bl_power`/`brightness`/`fb*/blank`/DPMS, no service
+start/stop/restart (`omnipha-ui`, `seatd`, `keel`, `deck`, `rudder`,
+`mb014-screen-blank`), no lock-screen or suspend changes, no touch tests, and
+no MACs/SSIDs/BSSIDs/pairing data/serials.
+
+### Confirmed read-only evidence
+
+- **DRM connector (`/sys/class/drm/card1-DSI-1`)**: `status=connected`,
+  `enabled=disabled`, `dpms=Off`.
+- **Backlight (`/sys/class/backlight/ae94000.dsi.0`)**: `bl_power=4`
+  (`BACKLIGHT_POWER_OFF`, sysfs mtime `2026-12-21 18:20:49.929534370 +0000`),
+  `brightness=400` (mtime `1970-01-01 21:12:55.935999999 +0000`, untouched since
+  boot), `max_brightness=4095`; `actual_brightness` returns `Invalid argument`.
+- **Framebuffer (`/sys/class/graphics/fb0/blank`)**: `4`
+  (`FB_BLANK_POWERDOWN`), sysfs mtime `2026-12-21 18:20:49.933534230 +0000`
+  (`4 ms` after `bl_power`, matching `2026-12-21 18:20:49.93 +0000`).
+- **Idle-blank daemon unit (`mb014-screen-blank.service`)**:
+  - `ActiveState=active`, `SubState=running` since
+    `Mon 2026-12-21 18:20:05 UTC`, `MainPID=622290`, `UnitFileState=enabled`
+    (`multi-user.target.wants` symlink mtime `2026-12-21 18:17`).
+  - `/etc/systemd/system/mb014-screen-blank.service` (mtime
+    `2026-12-21 18:18:47.021826049 +0000`): `After=omnipha-ui.service`,
+    `Wants=omnipha-ui.service`, `Type=simple`,
+    `#User=user (root needed to read the deck session bus from /proc)`,
+    `Environment=XDG_RUNTIME_DIR=/run/omnipha`,
+    `ExecStart=/usr/local/bin/mb014-screen-blank.sh`, `Restart=on-failure`,
+    `RestartSec=10`.
+- **Daemon script (`/usr/local/bin/mb014-screen-blank.py`)**: `2952` bytes,
+  mode `0755 root:root`, mtime `2026-12-21 18:20:05.271101796 +0000`:
+  - `DELAY_MS = 300000` (`5 min`): calls `AddIdleWatch(300000)` on
+    `org.gnome.Mutter.IdleMonitor` (`/org/gnome/Mutter/IdleMonitor/Core`) and,
+    on `WatchFired`, calls `org.gnome.ScreenSaver.SetActive(true)` (blank
+    only; no suspend, no lock).
+  - Unblanks **only** when `AddUserActiveWatch()` emits `WatchFired` ->
+    `org.gnome.ScreenSaver.SetActive(false)` (single receiver
+    `on_watch_dispatch()`; `on_watch_fired()` is dead code). It has no retry
+    if `AddUserActiveWatch()` fails, no `SIGTERM`/exit handler to call
+    `SetActive(false)`, and no independent wake or control path.
+- **Launcher & session-bus permissions (`/usr/local/bin/mb014-screen-blank.sh`)**:
+  `432` bytes, mode `0755 root:root`, mtime
+  `2026-12-21 18:18:27.880807012 +0000`; extracts `DBUS_SESSION_BUS_ADDRESS`
+  from `/proc/$(pgrep -x deck | head -1)/environ` (`-r-------- root:root` on
+  PID `489`). `omnipha-ui.service` sets `RuntimeDirectory=omnipha` and
+  `RuntimeDirectoryMode=0700`; `/run/omnipha` is `drwx------` (`0700`)
+  `root:root`, and accessing `/run/omnipha` or `/run/omnipha/bus` returns
+  `Permission denied` for `uid=10000` (supervisor likewise recorded
+  `/run/omnipha/bus` as `0700` root-only; unprivileged `uid=10000` cannot
+  traverse `/run/omnipha` to `stat` the socket directly). An earlier
+  user-visible journal failure at `2026-12-21 18:18:39` (PID `622029`) logged
+  `Unable to autolaunch a dbus-daemon without a $DISPLAY for X11` before the
+  unit ran as root.
+- **UI & logind session state**:
+  - `deck` PID `489` (`/usr/libexec/deck --unlocked`), elapsed `7-07:02:55` at
+    `2026-12-28T02:45:30Z` (`7d06h` at earlier supervisor read).
+  - `/tmp/deck.log` (`1176` bytes, pre-NTP mtime `Jan 1 1970`) records
+    `No session for pid 489` (lines 1–2) and
+    `GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '1' known`
+    (line 12).
+  - `loginctl show-session 45`: `Id=45`, `User=10000`, `Name=user`,
+    `Service=systemd-user`, `Class=manager`, `Type=unspecified`,
+    `State=active`, `Active=yes`, `IdleHint=no`, `IdleSinceHint=0`,
+    `CanIdle=no`, `LockedHint=no`. (Session `45` is `uid=10000`'s
+    `systemd-user` manager session, not a graphical session for root's `deck`
+    PID `489`.)
+- **GSettings & compiled no-lock override**
+  (`/usr/share/glib-2.0/schemas/99_cph2207-nolock.gschema.override`, confirmed
+  live via `gsettings get`):
+  - `org.gnome.desktop.session idle-delay` = `uint32 0`
+  - `org.gnome.desktop.screensaver idle-activation-enabled` = `false`
+  - `org.gnome.desktop.screensaver lock-enabled` = `false`
+  - `org.gnome.desktop.lockdown disable-lock-screen` = `true`
+  - `mobi.phosh.shell.lockscreen require-unlock` = `false`
+- **Prior `2026-12-20` 10-min idle baseline** (already recorded above in
+  `2026-12-20 (18:09–18:21 UTC)` and `Session 3 (18:25–18:41 UTC)`):
+  `org.gnome.ScreenSaver.GetActive` returned `(false,)` at every 60 s sample
+  through `t=602.3 s` and `t=603.6 s`, confirming `deck` does not blank on idle
+  by itself. `mb014-screen-blank.service` was added the next day
+  (`2026-12-21 18:17–18:20 UTC`).
+- **Sleep/suspend targets masked**: `/etc/systemd/system/sleep.target`,
+  `suspend.target`, `hibernate.target`, and `hybrid-sleep.target` are all
+  symlinked to `/dev/null` (mtime `2026-12-21 18:21:22 UTC`), and all four
+  report `inactive`.
+- **Root-log limit**: `uid=10000` cannot read root's journal entries for
+  `mb014-screen-blank.service` `MainPID=622290`, so the exact `18:20:05..18:20:49`
+  `idle -> blank` / `SetActive(True) ok` / `armed resume watch` lines remain
+  root-gated to confirm. The `44.7 s` gap between `18:20:05` (service start)
+  and `18:20:49.93` (`bl_power=4` and `fb0/blank=4`) is consistent with
+  `mb014-screen-blank.py` firing `SetActive(true)` on a session that had
+  already accumulated idle time before the daemon restarted (or a prior
+  `SetActive(true)` call at `18:20`).
+
+### Root-gated recovery command set (copy-pasteable; NOT executed)
+
+> **NOT executed — root-gated.** Unprivileged `uid=10000` cannot read
+> `/proc/489/environ` (`0400 root:root`), access `/run/omnipha` (`0700 root:root`),
+> or change display state. Run as `root` only with owner approval. This wakes
+> the panel through `deck`'s `org.gnome.ScreenSaver.SetActive(false)` (the exact
+> inverse of `mb014-screen-blank.py`) rather than writing `bl_power`/`fb0/blank`
+> directly, keeping `deck` and `keel` DRM/DPMS state synchronized. It does not
+> modify lock-screen overrides, masked sleep/suspend targets, or USB NCM.
+
+```sh
+# Run as root (NOT executed in this package).
+set -eu
+
+read_state() {
+    printf '=== %s ===\n' "$1"
+    printf 'bl_power=%s\n' "$(cat /sys/class/backlight/ae94000.dsi.0/bl_power)"
+    printf 'fb0_blank=%s\n' "$(cat /sys/class/graphics/fb0/blank)"
+    printf 'dsi_enabled=%s\n' "$(cat /sys/class/drm/card1-DSI-1/enabled)"
+    printf 'dsi_dpms=%s\n' "$(cat /sys/class/drm/card1-DSI-1/dpms)"
+    loginctl show-session 45 -p LockedHint
+}
+
+# 1. Optional: confirm the 2026-12-21 18:20 transition lines in root journal.
+journalctl -u mb014-screen-blank.service -n 50 --no-pager
+
+# 2. BEFORE snapshot.
+read_state BEFORE
+
+# 3. Unblank via deck's session bus (does not restart omnipha-ui/seatd/keel/deck/rudder).
+DECK_PID="$(pgrep -x deck | head -n 1)"
+[ -n "$DECK_PID" ] || { echo "deck not running" >&2; exit 1; }
+DBUS_ADDR="$(tr '\0' '\n' < "/proc/${DECK_PID}/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)"
+[ -n "$DBUS_ADDR" ] || { echo "DBUS_SESSION_BUS_ADDRESS missing for deck PID ${DECK_PID}" >&2; exit 1; }
+
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.GetActive
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.SetActive false
+sleep 1
+DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" gdbus call --session \
+    --dest org.gnome.ScreenSaver \
+    --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.GetActive
+
+# 4. AFTER snapshot.
+read_state AFTER
+
+# 5. Optional immediate hold (only if preventing re-blanking after 5 min idle
+#    while deciding the durable fix; separate from durable mask below):
+# systemctl stop mb014-screen-blank.service
+```
+
+Expected values (not yet executed):
+
+| Check | Expected BEFORE | Expected AFTER |
+|---|---|---|
+| `org.gnome.ScreenSaver.GetActive` | `(true,)` | `(false,)` |
+| `/sys/class/backlight/ae94000.dsi.0/bl_power` | `4` (`BACKLIGHT_POWER_OFF`) | `0` (`BACKLIGHT_POWER_ON`) |
+| `/sys/class/graphics/fb0/blank` | `4` (`FB_BLANK_POWERDOWN`) | `0` (`FB_BLANK_UNBLANK`) |
+| `/sys/class/drm/card1-DSI-1/enabled` | `disabled` | `enabled` |
+| `/sys/class/drm/card1-DSI-1/dpms` | `Off` | `On` |
+| `loginctl show-session 45 -p LockedHint` | `LockedHint=no` | `LockedHint=no` |
+
+*(Wait to verify visually/via camera that the panel lights up with no lock
+screen. If `SetActive false` leaves `card1-DSI-1` disabled, inspect
+`journalctl -u omnipha-ui.service -n 50 --no-pager` before considering any UI
+restart; do not write `bl_power`/`fb0/blank` directly as the primary fix.)*
+
+### Durable-fix recommendation (NOT applied; root-gated)
+
+Two options were evaluated against the binding requirements (**no re-lock on
+idle**, **no suspend**, **USB data mode kept working**):
+
+1. **Option A — Mask `mb014-screen-blank.service` (`systemctl mask --now mb014-screen-blank.service`)** *(recommended for bring-up)*:
+   - Stops and masks the unit (overriding `multi-user.target.wants` while
+     leaving the script on disk for reference) and restores the `2026-12-20`
+     baseline (`idle-delay=uint32 0`, `idle-activation-enabled=false`,
+     `deck --unlocked`, sleep/suspend targets still symlinked to `/dev/null`).
+   - **Trade-off vs "no re-lock on idle"**: lowest risk — removes the only
+     component calling `org.gnome.ScreenSaver.SetActive(true)` on idle,
+     guarantees zero trapped blank state, requires no changes to `deck`, `keel`,
+     `omnipha-ui-start.sh`, `logind`, or `99_cph2207-nolock.gschema.override`,
+     and preserves USB NCM untouched. Downside: the AMOLED stays lit
+     indefinitely during idle, increasing power draw and OLED burn-in risk on
+     long unattended boots.
+2. **Option B — Keep idle blanking, but make the daemon resume path independent of `deck`'s session bus**:
+   - Decouple activity detection and recovery triggering from `deck`'s
+     `org.gnome.Mutter.IdleMonitor` `AddUserActiveWatch` / `/proc/<deck pid>/environ`
+     scraping (e.g., watch `/dev/input/event*` power-key/touch events
+     directly, add retry on `AddUserActiveWatch()` failure, add a `SIGTERM`
+     unblank handler, and provide a local control trigger or run the daemon
+     inside `omnipha-ui`'s `dbus-run-session` alongside a compositor-level wake
+     path so unblanking works even if `deck` has no logind session or stops
+     emitting `WatchFired`).
+   - **Trade-off vs "no re-lock on idle"**: retains AMOLED power saving and
+     burn-in mitigation without suspend, but widens the failure surface and
+     requires careful regression testing — any change involving
+     `org.gnome.ScreenSaver`, `omnipha-ui-start.sh`, or `logind` sessions risks
+     re-introducing lock/PIN behavior on idle or resume if `lock-enabled=false`,
+     `disable-lock-screen=true`, `require-unlock=false`, and `deck --unlocked`
+     are not preserved together. Must also re-verify `GetActive` ->
+     `SetActive(false)` and USB data mode stay intact.
+
+**Recommendation**: apply **Option A** first (once owner approves the root
+step) so display and shell checks are no longer stranded dark and "no re-lock
+on idle" stays untouched; pursue Option B only if unattended OLED burn-in/power
+saving is needed later. **Neither option was applied in this package.**
+
+## 2026-12-28 #24 — UI stack runtime state on blanked panel (no new visual observation)
+
+Re-read unprivileged (`uid=10000`, `sudo -n` unavailable, no root) and
+strictly read-only on the same boot (`CPH2207EEA`, unit `mb014`, `SM8250` /
+`kona`, serial redacted) at `2026-12-28T02:45:30Z`, branch `mb014-bringup`,
+kernel `7.3.9-g626df16b475b` (`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026
+aarch64`), `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, uptime `7 days,
+7:02`. No service start/stop/restart, no display state changes, no lock-screen
+or suspend changes, no flashing/reboot/`dmesg`, no touch test protocols, and no
+MACs/SSIDs/BSSIDs/pairing data/serials.
+
+- **Visual observation status**: **shell rendering cannot be observed on this
+  boot because the panel is blanked per `2026-12-28 #28`** (`card1-DSI-1`
+  `connected`/`disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, caused by
+  `mb014-screen-blank.service`; unblank recovery is root-gated and was not
+  executed). **No new visual observation is claimed.** The prior `2026-12-20`
+  measured rendering result on native DRM AMOLED is unchanged and is not
+  downgraded here.
+- **Touch status**: **closed** (owner-confirmed; no touch test protocols run).
+- **Service states (`systemctl is-active omnipha-ui.service seatd.service`)**:
+  - `omnipha-ui.service`: `active` (`running`, `enabled`, `MainPID=447`
+    `dbus-run-session`, `ActiveEnterTimestamp=Thu 1970-01-01 21:12:56 UTC`
+    pre-NTP)
+  - `seatd.service`: `active` (`running`, `enabled`, `MainPID=387`,
+    `ActiveEnterTimestamp=Thu 1970-01-01 21:12:55 UTC` pre-NTP)
+- **Live UI processes (`ps`, `2026-12-28T02:45:30Z`, all `root`)**:
+  - `seatd`: PID `387` (PPID `1`, elapsed `7-07:02:57`): `seatd -g video`
+  - `keel`: PID `458` (PPID `447`, elapsed `7-07:02:56`):
+    `/usr/bin/keel -C /etc/deck/keel.ini -E sh -c '/usr/bin/rudder --replace >/tmp/rudder.log 2>&1 & exec /usr/libexec/deck --unlocked >/tmp/deck.log 2>&1'`
+  - `deck`: PID `489` (PPID `458`, elapsed `7-07:02:55`):
+    `/usr/libexec/deck --unlocked`
+  - `rudder`: PID `490` (PPID `489`, elapsed `7-07:02:55`):
+    `/usr/bin/rudder --replace`
+- **`/tmp/deck.log`** (`1176` bytes, `0644 root:root`, pre-NTP mtime
+  `Jan 1 1970`, full contents):
+  ```text
+  phosh-polkit-auth-agent-Message: 21:12:57.630: PolKit failed to properly get our session: No session for pid 489
+  phosh-polkit-auth-agent-Message: 21:12:57.630: Auth agent failed to register: No session for pid 489
+  phosh-emergency-calls-manager-Message: 21:12:57.876: Disabling emergency calls
+  deck-main-Message: 21:12:57.876: Deck ready after 0.33s
+
+  (deck:489): phosh-session-manager-WARNING **: 21:12:57.877: Failed to register client: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.gnome.SessionManager was not provided by any .service files
+
+  (deck:489): phosh-background-WARNING **: 21:12:58.079: Failed to load background image: Error opening file /usr/share/backgrounds/gnome/blobs-d.svg: No such file or directory
+
+  (deck:489): phosh-background-WARNING **: 21:12:58.081: Failed to load background image: Error opening file /usr/share/backgrounds/gnome/blobs-d.svg: No such file or directory
+
+  (deck:489): phosh-screen-saver-manager-WARNING **: 21:12:58.172: Failed to get session: GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '1' known
+  phosh-camera-manager-Message: 21:13:07.871: Giving up connecting to PipeWire, not tracking cameras
+  ```
+- **`loginctl show-session 45`** (only session in `loginctl list-sessions`):
+  `Id=45`, `User=10000`, `Name=user`, `Service=systemd-user`,
+  `Class=manager`, `Type=unspecified`, `State=active`, `Active=yes`,
+  `IdleHint=no`, `IdleSinceHint=0`, `CanIdle=no`, `LockedHint=no`. Session `45`
+  is `uid=10000`'s `systemd-user` manager session, not a graphical logind
+  session for root's `deck` PID `489` (which explains `No session for pid 489`
+  and `NoSuchSession: No session '1' known` above).
+- **Remaining gate**: root-gated unblank and durable fix per `2026-12-28 #28`
+  (plus owner visual/camera confirmation afterward if a fresh on-panel shell
+  observation is wanted on this boot).
+
+## 2026-12-28 #23 — Single-boot 7d08h soak acceptance record (read-only, no reboot)
+
+Supervisor-verified read-only measurement on the existing boot (no reboot, no
+root; `uid=10000`, `groups=10000(user)`, `sudo -n` `rc=1`) on one OPPO Find X3
+Neo (`CPH2207EEA`, unit `mb014`, `SM8250` / `kona`, serial redacted) at
+`2026-12-28T03:39Z`, re-verified read-only on-device at `2026-12-28T03:42:55Z`.
+Branch `mb014-bringup` (`40745ff054b5`), kernel `7.3.9-g626df16b475b`
+(`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`). No flashing, no
+fastboot, no reboot, no `dmesg`, no display state change (no writes to
+`bl_power`/`brightness`/`fb*/blank`/DPMS), no service start/stop/restart
+(`omnipha-ui`, `seatd`, `keel`, `deck`, `rudder`, `mb014-screen-blank`), no
+lock-screen or suspend changes, no touch actions, and no
+MACs/SSIDs/BSSIDs/pairing data/serials.
+
+### Measured soak values (supervisor-verified at `2026-12-28T03:39Z`)
+
+- **`/proc/uptime`**: `633550` s (`7d08h00m` rounded; exact `7d07h59m10s`;
+  re-read at `2026-12-28T03:42:55Z`: `633617.27 5001668.07`).
+- **`/proc/sys/kernel/random/boot_id`**:
+  `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`, unchanged since `2026-12-20 19:42`.
+- **`journalctl -b -o short-iso`**:
+  - First entry: `2026-12-20T20:05:09+00:00`
+  - Last entry: `2026-12-28T03:36:29+00:00` (supervisor-reported continuous
+    journal coverage across the boot; see unprivileged scope caveat below;
+    re-read at `2026-12-28T03:42:55Z`: last entry
+    `2026-12-28T03:42:38+00:00`)
+  - `journalctl --disk-usage`: `8M` (`Archived and active journals take up 8M in the file system.`)
+- **`journalctl -b -p err`**: `3` lines total, all three from one failed
+  `sudo` at `2026-12-20T21:05:49+00:00`:
+  ```text
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]: pam_unix(sudo:auth): conversation failed
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]: pam_unix(sudo:auth): auth could not identify password for [user]
+  2026-12-20T21:05:49+00:00 cph2207 sudo[159665]:     user : user NOT in sudoers ; PWD=/home/user ; USER=root ; COMMAND=/usr/bin/loginctl enable-linger user
+  ```
+  Zero kernel/driver/service errors appeared in this unprivileged output over
+  `7d08h`. **Scope caveat (root/`systemd-journal`-gated):** `uid=10000` is not
+  in `adm` or `systemd-journal`, and `journalctl` printed
+  `Hint: You are currently not seeing messages from other users and the system. Users in groups 'adm', 'systemd-journal' can see all messages.`
+  Accordingly, the journal range above (`2026-12-20T20:05:09+00:00` onward)
+  and the zero-error count cover `uid=10000`'s user journal only; system,
+  kernel, and root-service journal entries (and `dmesg`) were **not**
+  readable unprivileged and remain root-gated.
+- **`systemctl is-system-running`**: `running`.
+- **`systemctl --failed`**: empty (`0 loaded units listed.`).
+- **Active services (`systemctl is-active`)**: `omnipha-ui.service`,
+  `seatd.service`, `NetworkManager.service`, and `systemd-journald.service`
+  all `active`.
+- **PID 1 (`/proc/1/comm`)**: `systemd`.
+- **`/etc/os-release`**: `Debian GNU/Linux 13 (trixie)`
+  (`DEBIAN_VERSION_FULL=13.8`).
+- **Root mount (`findmnt -n -o SOURCE,FSTYPE,OPTIONS /`)**:
+  `/dev/sda11 ext4 rw,noatime,errors=remount-ro,stripe=128`.
+- **`apt-get -s upgrade`**: `rc=0` (simulation only; real upgrade is
+  root-gated), resolves `login.defs` `1:4.17.5-0+deb13u1`
+  (`Debian-Security:13/stable-security [all]`) and `passwd`
+  `1:4.17.5-0+deb13u1` (`Debian-Security:13/stable-security [arm64]`) — over
+  `wlp1s0`, **not** the NCM route.
+- **USB NCM route state (unchanged)**:
+  - `ip route`: `default via 172.16.42.2 dev usb0 metric 1000 linkdown`
+  - `usb0`: `172.16.42.1/24`, `NO-CARRIER`, `state DOWN`
+  - Loaded modules: `usb_f_ncm`, `libcomposite`
+  - `/sys/class/udc/a600000.usb/state`: `default`
+
+### `#23` acceptance status
+
+- **Met — `#23` item 1 (rootfs-as-PID-1 & soak)**: Debian 13 (`trixie`) ext4
+  rootfs on `/dev/sda11` with PID 1 `systemd`, `is-system-running=running`,
+  `0` failed units, core services `active`, and `7d08h` single-boot soak on
+  `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`.
+- **Met — `#23` item 2 (SSH/gadget address present)**: `usb0` retains
+  `172.16.42.1/24`, `usb_f_ncm`/`libcomposite` are loaded, and the rescue
+  route `default via 172.16.42.2 dev usb0 metric 1000 linkdown` is configured.
+  (Live SSH reachability over `usb0` was not exercised during this
+  `NO-CARRIER` / UDC `state=default` snapshot; prior `2026-12-20` boots
+  verified key-only SSH on `172.16.42.1`.)
+- **NOT met — `#23` item 1 (`apt` over the NCM route)**: not measured —
+  `usb0` is `NO-CARRIER` / `state DOWN` (UDC `default`), so
+  `apt-get -s upgrade` resolved over `wlp1s0`, not `usb0`.
+- **Out of scope — `#23` item 3 (persistent rootfs on a data partition)**:
+  out of scope for this soak acceptance record (the unit already boots the
+  persistent ext4 rootfs on `/dev/sda11`).
+
+### Remaining root-gated / unmeasured items
+
+- System, kernel, and root-service journal inspection (requires root or
+  `adm`/`systemd-journal` membership; `dmesg` not executed).
+- Real (non-simulated) `apt-get upgrade` (root-gated; not executed).
+- `apt` over the NCM (`usb0`) route and physical USB-C cable replug (requires
+  physical USB host link; `usb0` is currently `NO-CARRIER`).
+- Display/panel state changes remain untouched (see `2026-12-28 #28`).
+
+### 2026-12-28 — Refreshed soak and origin sync (`2026-12-28T05:42:55Z`)
+
+Unprivileged read-only refresh (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+service restart, no device-state change, no panel-visual observation, touch
+stays closed, and no MACs/SSIDs/BSSIDs/serials/credentials/pairing data) on
+`CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b`
+(`#20 SMP PREEMPT Sun Dec 20 20:40:51 CET 2026 aarch64`).
+
+- **Measured timestamp (`date -u +%Y-%m-%dT%H:%M:%SZ`)**:
+  `2026-12-28T05:42:55Z`.
+- **`/proc/uptime`**: `640817.40 5058317.50` (`7d10h00m17s` exact integer
+  duration from `640817.40` s; `uptime -s`: `2026-12-20 19:42:38`,
+  `uptime -p`: `up 1 week, 10 hours, 0 minutes`).
+- **`/proc/sys/kernel/random/boot_id`**:
+  `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (unchanged since `2026-12-20 19:42`).
+- **Branch / origin sync (at `2026-12-28T05:42:55Z`, prior to this doc commit)**:
+  `mb014-bringup` is in sync with `origin/mb014-bringup` at
+  `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (`git rev-parse HEAD`,
+  `git rev-parse origin/mb014-bringup`, and
+  `git ls-remote origin refs/heads/mb014-bringup` all returned
+  `38b3f312351c0ee682d7b86d5345cd57fd3a563c`;
+  `git rev-list --left-right --count HEAD...@{u}` returned `0` / `0` (ahead `0`,
+  behind `0`);
+  `git status --porcelain` had `0` lines).
+- **Re-verified runtime & gate state (read-only)**:
+  - `/proc/1/comm`: `systemd`; `/etc/os-release`: `Debian GNU/Linux 13 (trixie)`
+    (`DEBIAN_VERSION_FULL=13.8`); root mount
+    `/dev/sda11 ext4 rw,noatime,errors=remount-ro,stripe=128`.
+  - `systemctl is-system-running`: `running`;
+    `systemctl --failed --no-legend`: `0` lines.
+  - `systemctl is-active`: `omnipha-ui.service`, `seatd.service`,
+    `NetworkManager.service`, `systemd-journald.service` all `active`.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate remains active; no panel-visual claim).
+  - `loginctl show-session 45`: `Id=45`, `Name=user`, `Type=unspecified`,
+    `Active=yes`, `State=active`, `LockedHint=no`.
+  - Lock-screen removal intact: `deck` PID `489` running
+    `/usr/libexec/deck --unlocked` and
+    `/usr/share/glib-2.0/schemas/99_cph2207-nolock.gschema.override` keeps
+    `lock-enabled=false`, `idle-activation-enabled=false`,
+    `disable-lock-screen=true`, `idle-delay=uint32 0`, and
+    `require-unlock=false`.
+  - `usb0` (`ip -br addr show usb0` IPv4 / `ip -o link show usb0` /
+    `ip route show dev usb0`): `172.16.42.1/24`, `NO-CARRIER`, `state DOWN`;
+    routes `default via 172.16.42.2 metric 1000 linkdown` and
+    `172.16.42.0/24 proto kernel scope link src 172.16.42.1 linkdown`;
+    `/sys/class/udc/a600000.usb/state`: `default`;
+    `/sys/module/usb_f_ncm` and `/sys/module/libcomposite` present.
+- **`#23` acceptance status (unchanged met/not-met split)**:
+  - **Met — rootfs-as-PID-1**: Debian 13 (`trixie`) ext4 rootfs on
+    `/dev/sda11`, PID 1 `systemd`, `is-system-running=running`, `0` failed
+    units, core services `active`, refreshed single-boot soak `7d10h00m17s`
+    (`640817.40` s) on unchanged `boot_id`
+    `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`.
+  - **Met — gadget address present**: `usb0` retains `172.16.42.1/24`,
+    `usb_f_ncm`/`libcomposite` are loaded, and the USB data/rescue route
+    `default via 172.16.42.2 metric 1000 linkdown` is intact (live SSH over
+    `usb0` requires a USB link).
+  - **NOT met — `apt` over the NCM route**: not met / not measured — `usb0` is
+    `172.16.42.1/24`, `NO-CARRIER`, `state DOWN` (UDC `state=default`).
+  - System/kernel/root-service journal inspection, `dmesg`, real
+    `apt-get upgrade`, and physical USB-C cable replug remain gated/unmeasured.
+
+## 2026-12-28 #29 — CPH2207 audio path in board DTS (host-only, device-unverified)
+
+Host-only DTS, defconfig, and schema-validation work on branch `mb014-bringup`
+(base commit `994850a5ee48`, date `2026-12-28`, unprivileged, no `sudo`, no
+flashing, no `fastboot`, no reboot, no `dmesg`, no service restart, no
+display/audio sysfs writes, no lock-screen or suspend changes, no touch action,
+and no serials/MACs/SSIDs/BSSIDs/pairing data/credentials).
+
+### Pre-change supervisor-measured baseline (`2026-12-28T04:39Z`, issue `#29`)
+
+Recorded read-only on `CPH2207EEA` (unit `mb014`), kernel
+`7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`:
+
+- `/proc/asound/cards`: `--- no soundcards ---`
+- `/dev/snd`: `timer` only
+- `/sys/class/remoteproc`: empty
+- Live DT `remoteproc@17300000`, `soundwire@3250000`/`@3210000`/`@3230000`, and
+  `geniqup@8c0000/i2c@884000`: all `status = "disabled"`
+- Live DT `/soc@0/sound`: present but empty
+
+### DTS changes (`arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dts`)
+
+- **Enabled (`status = "okay"`):**
+  - `&adsp` (`remoteproc@17300000`):
+    `firmware-name = "qcom/sm8250/oppo/cph2207/adsp.mbn";` and explicit
+    `memory-region = <&adsp_mem>;` (`/delete-node/ &adsp_mem;` and local
+    `adsp_mem: memory@91b00000` kept untouched; verified to resolve to
+    `memory@91b00000`).
+  - `&i2c15` (`i2c@884000`, `qup_i2c15_default` pins `gpio44`/`gpio45`, outside
+    `gpio-reserved-ranges = <28 4>, <40 4>`).
+  - `&wsamacro` (`codec@3240000`), `&rxmacro` (`rxmacro@3200000`), and
+    `&txmacro` (`txmacro@3220000`), required as `iface` clock providers for
+    `swr0`/`swr1`/`swr2`.
+  - `&swr0` (`soundwire@3250000`), `&swr1` (`soundwire@3210000`), and `&swr2`
+    (`soundwire@3230000`).
+  - `&sound` (`qcom,sm8250-sndcard`, `model = "OPPO-Find-X3-Neo-CPH2207"`),
+    with SoC-internal Q6ASM frontend links `mm1-dai-link`, `mm2-dai-link`, and
+    `mm3-dai-link` enabled (`audio-routing` deferred until backend codecs are
+    verified and enabled).
+- **Declared with binding-allowed properties only, kept `status = "disabled"`
+  pending stock `dtb12`/`dtbo26` confirmation:**
+  - `ak4375: audio-codec@10` (`asahi-kasei,ak4375`, `pdn-gpios = <&tlmm 140
+    GPIO_ACTIVE_HIGH>`, `#sound-dai-cells = <0>`): stock `dtb12` lists
+    `ak4376@10` (`pdn=gpio140`); no `asahi-kasei,ak4376` binding/driver exists,
+    `sound/soc/codecs/ak4375.c:559-561` rejects `DEVICEID_AK4376A` with
+    `-EINVAL`, `asahi-kasei,ak4375.yaml` requires `avdd-supply` and
+    `tvdd-supply` (not recorded in `status-details.md`), and `pdn-gpios` active
+    polarity is unverified.
+  - `tfa98xx_34: audio-codec@34` and `tfa98xx_35: audio-codec@35`
+    (`nxp,tfa9874`, `vddd-supply = <&vreg_s4a_1p8>`, `#sound-dai-cells = <0>`):
+    `nxp,tfa987x.yaml` uses `vddd-supply` (not `vdd-supply`) and sets
+    `additionalProperties: false` (so `sound-channel` is omitted); exact
+    silicon revision (`tfa9872`/`73`/`74` vs other `tfa98xx`), `reset-gpios`
+    (OnePlus `gpio91`/`gpio99` not copied), speaker position, and TDM/MI2S
+    routing are unverified from the recorded `dtb12` summary.
+  - `fsa4480: typec-mux@42` (`fcs,fsa4480`): `fcs,fsa4480.yaml` requires a
+    `port` linking to a Type-C controller (`pm8150b_typec` is
+    disabled/unproven on CPH2207), `vcc-supply` is not recorded, and `svid` is
+    omitted (`additionalProperties: false`).
+  - `left_spkr: speaker@0,3` and `right_spkr: speaker@0,4` under `&swr0`
+    (`sdw10217201000`, the compatible allowed by `qcom,wsa881x.yaml`;
+    `#thermal-sensor-cells = <0>`, `#sound-dai-cells = <0>`,
+    `sound-name-prefix`): `status-details.md` notes `wsa881x` appears in
+    MTP-derived `dtbo26` while `dtb12` lists `tfa98xx@34`/`@35`; actual
+    population, WSA8810 vs WSA8815 (`sdw10217211000`), SoundWire indices, and
+    required `powerdown-gpios` (MTP `tlmm 26`/`tlmm 127` not copied) are
+    unverified.
+  - `wcd_rx: wcd9380-rx@0,4` (`&swr1`) and `wcd_tx: wcd9380-tx@0,3` (`&swr2`),
+    both `sdw20217010d00`: slave addresses and port mappings are unverified from
+    the recorded `dtbo26` summary (MTP `<2 3 4 5>` vs OnePlus `<2 2 3 4>` differ
+    on TX, and `sound/soc/codecs/wcd938x-sdw.c:1167-1179` only sets `is_tx`
+    when `qcom,tx-port-mapping` is present).
+  - `wcd938x: audio-codec` (`qcom,wcd9380-codec`, `vdd-buck/rxtx/io-supply =
+    <&vreg_s4a_1p8>`, `qcom,rx-device = <&wcd_rx>`, `qcom,tx-device =
+    <&wcd_tx>`, `#sound-dai-cells = <1>`): `reset-gpios` (MTP/OnePlus `tlmm 32`
+    not copied), silicon variant (`wcd9380` vs `wcd9385`), `micbias{1..4}`
+    voltages, `vdd-mic-bias-supply` (no `vreg_bob` declared on CPH2207), and
+    MBHC thresholds are unverified.
+  - Backend DAI links under `&sound` (`wcd-playback-dai-link`,
+    `wcd-capture-dai-link`, `wsa-dai-link`, `va-dai-link`) remain
+    `status = "disabled"` alongside the disabled codecs/DMIC wiring.
+
+### Defconfig (`arch/arm64/configs/omnipha_sm8250_defconfig`)
+
+- Set `CONFIG_SND_SOC_AK4375=m` (was `# CONFIG_SND_SOC_AK4375 is not set`;
+  verified preserved as `CONFIG_SND_SOC_AK4375=m` after
+  `omnipha_sm8250_defconfig`).
+- Kept `# CONFIG_QCOM_Q6V5_ADSP is not set` and `CONFIG_QCOM_Q6V5_PAS=m`:
+  - `drivers/remoteproc/qcom_q6v5_pas.c:1891` (`CONFIG_QCOM_Q6V5_PAS`,
+    `drivers/remoteproc/Makefile:30`):
+    `{ .compatible = "qcom,sm8250-adsp-pas", .data = &sm8250_adsp_resource },`
+  - `drivers/remoteproc/qcom_q6v5_adsp.c:830-836` (`CONFIG_QCOM_Q6V5_ADSP`,
+    `drivers/remoteproc/Makefile:28`): matches only `qcom,qcs404-cdsp-pil`,
+    `qcom,sc7280-adsp-pil`, `qcom,sc7280-wpss-pil`, and `qcom,sdm845-adsp-pil`.
+  - Therefore `CONFIG_QCOM_Q6V5_PAS=m` suffices for `qcom,sm8250-adsp-pas`.
+- `# CONFIG_SND_SOC_WSA881X is not set` left unchanged (not requested;
+  `wsa881x` slaves stay disabled).
+
+### Host-only verification (`O=/tmp/cph2207-audio`, `dtschema 2026.12`, clang `19.1.7`)
+
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 omnipha_sm8250_defconfig`:
+  `exit 0` (`CONFIG_SND_SOC_AK4375=m`, `CONFIG_QCOM_Q6V5_PAS=m`,
+  `# CONFIG_QCOM_Q6V5_ADSP is not set`).
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 CHECK_DTBS=y qcom/sm8250-oppo-cph2207.dtb`:
+  `exit 0` (`0` errors, `0` warnings; `processed-schema.json` has `5793`
+  schemas, including `qcom,sm8150-pas.yaml`, `qcom,soundwire.yaml`,
+  `qcom,sm8250.yaml`, `qcom,lpass-{wsa,rx,tx,va}-macro.yaml`,
+  `qcom,wcd938x{,-sdw}.yaml`, `qcom,wsa881x.yaml`, `nxp,tfa987x.yaml`,
+  `asahi-kasei,ak4375.yaml`, `fcs,fsa4480.yaml`, `qcom,q6dsp-lpass-ports.yaml`,
+  `qcom,q6asm-dais.yaml`, and `qcom,q6adm-routing.yaml`).
+- `dt-validate -s`, `dt-validate -m -s`, and `dt-validate -m -u --json-output`:
+  all `exit 0`, JSON `[]` (`0` findings).
+- `make O=/tmp/cph2207-audio ARCH=arm64 LLVM=1 W=1 qcom/sm8250-oppo-cph2207.dtb`:
+  `exit 0` (`0` warnings in `sm8250-oppo-cph2207.dts`; only the `2`
+  pre-existing `avoid_unnecessary_addr_size` warnings in `sm8250.dtsi:4979` and
+  `pm8150b.dtsi:205`).
+- Output DTB: `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dtb`, `126063` bytes,
+  SHA-256 `270d376c68a64675135d189decd11af466e3edc4d7108918bdf1896a26f25877`.
+- `dtc -I dtb -O dts` verified enabled nodes on the artifact:
+  `remoteproc@17300000` (`status = "okay"`,
+  `firmware-name = "qcom/sm8250/oppo/cph2207/adsp.mbn"`,
+  `memory-region = <0xf2>` -> `memory@91b00000` `0x2500000` `no-map`),
+  `i2c@884000` (`status = "okay"`, 4 disabled children),
+  `codec@3240000`/`rxmacro@3200000`/`txmacro@3220000` (`status = "okay"`),
+  `soundwire@3250000`/`@3210000`/`@3230000` (`status = "okay"`, disabled
+  slaves), and `sound` (`qcom,sm8250-sndcard`, `OPPO-Find-X3-Neo-CPH2207`,
+  `mm1`-`mm3` enabled, 4 backend links `status = "disabled"`).
+- Temporary `/tmp`-only check with disabled audio nodes flipped to `okay`
+  (discarded, repo untouched): `0` findings on `audio-codec@34`/`@35`,
+  `wcd9380-rx@0,4`/`wcd9380-tx@0,3`, and `sound`; only the documented missing
+  required properties appeared on `audio-codec@10` (`avdd-supply`,
+  `tvdd-supply`), `typec-mux@42` (`port`/`ports`), `speaker@0,3`/`@0,4`
+  (`powerdown-gpios`), and `audio-codec` (`reset-gpios`,
+  `qcom,micbias{1..4}-microvolt`, plus cascading `Unevaluated properties`).
+- No binding schema was edited.
+
+### Device status — DTS-present / device-unverified (no audio claimed)
+
+- **Audio is DTS-present / device-unverified.** No device-side audio result
+  (ADSP start, `/proc/asound/cards` registration, or playback) was measured or
+  is claimed.
+- **Firmware gate:** `adsp.mbn` is absent from
+  `/lib/firmware/qcom/sm8250/oppo/cph2207/` (only `a650_zap.*` is staged
+  there), so the ADSP cannot start even after deploying this DTB.
+- **Panel gate:** `#28` blanked-panel gate remains active (`card1-DSI-1`
+  `disabled`/`dpms=Off`, `bl_power=4`, `fb0/blank=4`, caused by
+  `mb014-screen-blank.service`; root-gated unblank pending).
+
+### 2026-12-28 — Publication and PR #27 verification (`38b3f312351c`)
+
+Unprivileged read-only check (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+device-state change, no panel-visual observation, touch stays closed) at
+`2026-12-28T05:42:55Z` on `CPH2207EEA` (unit `mb014`), kernel
+`7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`:
+
+- **Published commit**: `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (`arm64: dts:
+  qcom: sm8250-oppo-cph2207: add audio path and AK4375 config`) was in sync with
+  remote prior to this documentation commit:
+  - `git rev-parse HEAD`: `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git rev-parse origin/mb014-bringup`:
+    `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git ls-remote origin refs/heads/mb014-bringup`:
+    `38b3f312351c0ee682d7b86d5345cd57fd3a563c`
+  - `git rev-list --left-right --count HEAD...@{u}`: `0` / `0` (ahead `0`,
+    behind `0`);
+    `git status --porcelain`: `0` lines.
+- **PR #27 state (`gh pr view 27`)**:
+  - `state`: `OPEN`, `baseRefName`: `main`, `headRefName`: `mb014-bringup`
+  - `headRefOid`: `38b3f312351c0ee682d7b86d5345cd57fd3a563c` (matches HEAD and
+    `origin/mb014-bringup`)
+  - Diff stats: `changedFiles`: `24`, `additions`: `4902`, `deletions`: `188`
+  - Merge metadata: `mergeable`: `MERGEABLE`, `mergeStateStatus`: `CLEAN`,
+    `isDraft`: `false`
+  - Audio row present in PR #27 body:
+    ``| audio | `DTS-present / device-unverified` (`host-only`) | ... |``
+    (referencing `#29`, `38b3f312351c`, `status-details.md` `2026-12-28 #29`,
+    absent `adsp.mbn`, `--- no soundcards ---`, `#28` blanked-panel gate, and
+    disabled codec/amp/backend nodes).
+- **CI / merge guard (`gh pr checks 27`)**: exited `1` with
+  `no checks reported on the 'mb014-bringup' branch` (no checks configured).
+  Because no automated checks exist on the branch, the
+  `**Do not merge automatically**` instruction in the PR #27 body stands as the
+  only merge guard.
+- **Device-unverified scope re-checked live (`2026-12-28T05:42:55Z`)**:
+  - `/lib/firmware/qcom/sm8250/oppo/cph2207/`: only `a650_zap.b00` (`148` B),
+    `a650_zap.b01` (`6712` B), `a650_zap.b02` (`1676` B), and `a650_zap.mdt`
+    (`6860` B); no `adsp.mbn`.
+  - `/lib/firmware/qca`: absent.
+  - `/proc/asound/cards`: `--- no soundcards ---`.
+  - `/dev/snd`: `timer` only.
+  - `/sys/class/remoteproc`: empty.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate unchanged; no panel-visual observation claimed).
+  - ADSP remains firmware-gated; no device-side audio claim is made.
+
+### 2026-12-28 — Post-push PR #27 state (966dadecaabc)
+
+Unprivileged read-only check (`uid=10000`, `groups=10000(user)`; no root, no
+`sudo`, no flashing, no `fastboot`, no reboot, no `dmesg`, no module load, no
+device-state change, no panel-visual observation, touch stays closed) on
+`CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b`, unchanged
+`boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (no new soak duration or
+timestamp recorded). The preceding
+`### 2026-12-28 — Publication and PR #27 verification (38b3f312351c)`
+subsection is retained unchanged as the pre-push record.
+
+- **Published commit (prior to this documentation commit)**:
+  `966dadecaabc17d116378f119a1f2352c2c9c324` (`docs: cph2207: record #29 PR #27
+  publication and #23 7d10h soak refresh`):
+  - `git rev-parse HEAD`: `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git rev-parse origin/mb014-bringup`:
+    `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git ls-remote origin refs/heads/mb014-bringup`:
+    `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - `git rev-list --left-right --count HEAD...@{u}`: `0` / `0` (ahead `0`,
+    behind `0`); `git status --porcelain`: `0` lines.
+- **PR #27 state (`gh pr view 27`)**:
+  - `state`: `OPEN`, `baseRefName`: `main`, `headRefName`: `mb014-bringup`
+  - `headRefOid`: `966dadecaabc17d116378f119a1f2352c2c9c324`
+  - Diff stats: `additions`: `5014`, `deletions`: `188`, `changedFiles`: `24`,
+    `commits`: `62`
+  - Merge metadata: `mergeable`: `MERGEABLE`, `mergeStateStatus`: `CLEAN`,
+    `isDraft`: `false`, `updatedAt`: `2026-12-28T06:13:34Z`
+  - Body tracking line: ``tracking `mb014-bringup` (`966dadecaabc`) against `main` (`5d069c442e87`, 62 commits, 24 files, +5014/-188).``
+- **CI / merge guard (`gh pr checks 27`)**: exited `1` (`rc=1`) with
+  `no checks reported on the 'mb014-bringup' branch`. Because no checks are
+  reported on `mb014-bringup`, the `**Do not merge automatically**` body line
+  is the only merge guard.
+- **Device-unverified scope re-checked read-only (no device-side audio
+  claim)**:
+  - `/lib/firmware/qcom/sm8250/oppo/cph2207/`: only `a650_zap.b00` (`148` B),
+    `a650_zap.b01` (`6712` B), `a650_zap.b02` (`1676` B), and `a650_zap.mdt`
+    (`6860` B); no `adsp.mbn`.
+  - `/lib/firmware/qca`: absent.
+  - `/proc/asound/cards`: `--- no soundcards ---`.
+  - `/dev/snd`: `timer` only.
+  - `/sys/class/remoteproc`: empty.
+  - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
+    gate unchanged; no panel-visual observation claimed).
+  - ADSP remains firmware-gated; no device-side audio claim is made.
+
+## 2026-12-29 #30 — Host-side `tmpfs`/OOM guard for the build path (docs-only)
+
+Host-side documentation and root-gated proposal work on branch `mb014-bringup`
+(base HEAD `82c408fbb3da`, `uid=10000`, `sudo -n` `rc=1`, no root, no `sudo`,
+no flashing, no `fastboot`, no reboot, no `dmesg`, no service
+start/stop/restart/enable/disable, no sysfs/sysctl writes, no display,
+lock-screen, suspend, USB data mode, or touch changes). Full record and
+copy-pasteable unexecuted proposals are in
+[tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
+### Supervisor-measured incident evidence (`2026-12-29`)
+
+- `findmnt -no FSTYPE,SIZE,USED,AVAIL /tmp` -> `tmpfs 5.6G 4.8G 755.4M`
+  (87 % full, RAM-backed; `free -m` Swap 0; `MemTotal` `11687380 kB`).
+- Stale out-of-tree build trees at fill time:
+  - `/tmp/cph2207-mp2650-build` `4.5G` (`2026-12-21 02:30`)
+  - `/tmp/cph2207-pwr-build` `104M`
+  - `/tmp/cph2207-bt-build` `104M`
+  - `/tmp/cph2207-dtb-findings` `32M`
+  - `/tmp/cph2207-dtschema-check` `30M`
+  - `/tmp/sup-dtbtest` `30M`
+- Journal `2026-12-29 11:35-11:39 UTC` (6 lines reported; 4 verbatim lines
+  captured):
+  - `A process of this unit has been killed by the OOM killer`
+  - `openclaw-gateway.service: Main process exited, code=killed, status=9/KILL`
+  - `openclaw-gateway.service: Consumed 15h 44min 43.017s CPU time, 9.7G memory peak`
+  - `tmux-spawn-a332e284-...scope: Failed with result 'oom-kill'`
+- Worker session lost: `run.exit` = `137`, `run.pipeline` = `0 137 0 0`,
+  `sprintcx-agy status` -> `{"state":"absent","reasons":["no-session"]}`.
+- Gateway restart facts: `systemctl --user show openclaw-gateway.service` ->
+  `NRestarts=1`, `ActiveEnterTimestamp=Tue 2026-12-29 11:37:45 UTC`.
+
+### Supervisor mitigation and live re-read (`2026-12-29`)
+
+- The supervisor reclaimed `4.8G` of stale `/tmp` build trees (the six trees
+  listed above) with **no data loss**.
+- Supervisor-reported post-cleanup delta: `/tmp` `4.9G -> 110M (2 %)`,
+  `MemAvailable` `3.9G -> 9.2G`, kernel worktree unaffected
+  (`git status --porcelain` empty, HEAD `82c408fbb3da` ==
+  `origin/mb014-bringup`).
+- Live re-read (`uid=10000`, `2026-12-29`):
+  - `findmnt -no FSTYPE,SIZE,USED,AVAIL /tmp`: `tmpfs  5.6G 134.1M  5.4G`
+    (`3%` used via `df -h /tmp`; `/tmp` near-empty; `/tmp/cph2207-audio` `30M`
+    from `2026-12-28 04:53` remains untouched).
+  - `free -m`: `Mem: 11413 total, 3412 used, 5562 free, 306 shared, 2979
+    buff/cache, 8000 available`; `Swap: 0 0 0`.
+  - `systemctl --user show openclaw-gateway.service -p NRestarts -p ActiveEnterTimestamp`:
+    `NRestarts=1`, `ActiveEnterTimestamp=Tue 2026-12-29 11:37:45 UTC`.
+  - `boot_id`: `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (unchanged, no reboot).
+
+### Build-path guidance and unexecuted hardening proposals
+
+- Disk-backed alternative verified writable by `uid=10000` (read-only check,
+  nothing moved/deleted outside `/tmp`): `/var/tmp/mb014-build/<name>` (and
+  private option `$HOME/.cache/mb014-build/<name>`) on `/dev/sda11`
+  (`221G` total, `15G` used, `196G` avail, `7%`, `ext4 rw`).
+- Cross-references pointing at [tmpfs-oom-guard.md](tmpfs-oom-guard.md) added
+  near `O=/tmp/...` invocations in [mp2650-build-gate.md](mp2650-build-gate.md)
+  and [dtb-pre-existing-findings.md](dtb-pre-existing-findings.md) without
+  rewriting historical measurements.
+- Proposed only (not written, not applied, root/restart-gated):
+  `openclaw-gateway.service` `MemoryHigh=5G`/`MemoryMax=6G`/`OOMScoreAdjust=500`
+  (currently `infinity`/`infinity`/`200`), optional `user-10000.slice`
+  `MemoryHigh=8G`/`MemoryMax=9G`, `/etc/tmpfiles.d/tmp.conf` `2d` age rule
+  (preserving `/etc/tmpfiles.d/omnipha-ui.conf`; `tmpfiles.d(5)` has no
+  byte-size cleanup rule), and `/etc/systemd/system/tmp.mount.d/10-size.conf`
+  `size=1G` cap.
+
+### 2026-12-29 — #28 `mb014-screen-blank` resume failure analysis and blank-only fix proposal (docs-only)
+
+Host-only analysis and unexecuted root-gated proposal on branch `mb014-bringup`
+(base HEAD `45e444a35221`, `uid=10000`, `sudo -n` `rc=1`; no writes outside the
+worktree, no `systemctl` state changes, no signals to PID `622290` or PID `489`,
+no state-changing D-Bus calls, no reboot, no display/backlight/touch/lock-screen/
+suspend/USB changes). Full verbatim evidence, embedded scripts, deploy steps,
+and rollback live in
+[screen-blank-resume-fix.md](screen-blank-resume-fix.md).
+
+- **Measured incident & live state facts (`2026-12-29T12:20Z–12:22Z`, `CPH2207EEA`, unit `mb014`, kernel `7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`):**
+  - `mb014-screen-blank.service`: `enabled`, `active (running)` since
+    `Mon 2026-12-21 18:20:05 UTC`, `MainPID=622290`, `NRestarts=0`,
+    `CPUUsageNSec=266840000`, `145` voluntary context switches (`State: S`),
+    `FragmentPath=/etc/systemd/system/mb014-screen-blank.service`,
+    `ExecStart=/usr/local/bin/mb014-screen-blank.sh` (`432` B, `0755 root:root`,
+    SHA-256 `2299a073...7cd3`) -> `exec`
+    `/usr/local/bin/mb014-screen-blank.py` (`2952` B, `0755 root:root`,
+    SHA-256 `44b99c8a...73e6`).
+  - Unprivileged `journalctl -u mb014-screen-blank.service --since "2026-12-21"`
+    exits `0` with `91` lines from the pre-root failed attempts
+    (`18:17:39..18:18:39`: `ModuleNotFoundError: No module named 'dbus'`,
+    `AccessDenied: Failed to connect to socket /run/omnipha/bus`,
+    `cannot open /proc/489/environ: Permission denied`, and X11 autolaunch
+    fallback). Entries for root `MainPID=622290` return `-- No entries --`
+    under `uid=10000` (root journal remains root-gated).
+  - `/run/omnipha` is `0700 root:root`; `uid=10000`'s session bus
+    (`/run/user/10000/bus`) answers `org.gnome.ScreenSaver.GetActive` and
+    `org.gnome.Mutter.IdleMonitor.GetIdletime` with `ServiceUnknown`.
+  - **Live sysfs discrepancy vs `2026-12-28 #28` / supervisor `12:1xZ` context:**
+    while `2026-12-28T02:45:30Z` recorded `card1-DSI-1` `disabled`/`dpms=Off`,
+    `bl_power=4` (mtime `2026-12-21 18:20:49.93Z`), `actual_brightness` `EINVAL`,
+    and `fb0/blank=4`, live reads at `2026-12-29T12:20:01Z` (re-confirmed
+    `12:20:32Z` and `12:22:03Z`) show `card1-DSI-1` `connected`/`enabled`/
+    `dpms=On`, `bl_power=0` (inode mtime `2026-12-29 11:41:31.286379251 +0000`),
+    `brightness=400`, `actual_brightness=400`, `fb0/blank=4` (`show_blank`
+    reports cached `fb_info->blank`, not DRM/Wayland atomic DPMS), and
+    incrementing IRQs (`msm` `8365 -> 8383`, `dsi_isr` `2686 -> 2696`). What
+    changed `bl_power` `4 -> 0` is unverified unprivileged; `PID 622290` did
+    not re-blank the panel over the >40 min since `11:41:31Z`.
+- **Root-cause defects & hypotheses:**
+  - Proven in `mb014-screen-blank.py`: `set_active(True)` (`L76`) runs before
+    `arm_active_watch()` (`L78`), `my_watch = 0` (`L77`) never calls
+    `RemoveWatch` (leaking idle watches because `deck`'s
+    `idle_notification_idled_cb` does not auto-remove them), `AddUserActiveWatch`
+    failure (`L66–69`) returns silently with zero watches armed and no
+    retry/unblank/exit (`bus.get_object` at `L51`/`L63` sits outside `try:`),
+    `SetActive(False)` is reachable only from `WatchFired(resume_watch)` (no
+    `ActiveChanged` sync, no `SIGTERM`/`SIGUSR1` handler, no
+    `NameOwnerChanged`/disconnect exit, stale `screensaver` proxy cache), and
+    `mb014-screen-blank.sh:5` exports empty `DBUS_SESSION_BUS_ADDRESS` on error.
+  - Hypotheses pending root journal: **H1** (`AddUserActiveWatch`/proxy failure
+    stranding both watch IDs at `0`), **H2** (`ext_idle_notification_v1(0)`
+    never emitted `resumed` without `wl_seat` input or after power-down), and
+    **H3** (`deck` `self->active` desync / external wake bypassing daemon;
+    `/usr/libexec/deck` already carries `06dc1b1` `on_power_button_pressed` and
+    `1bf20ef` `phosh_idle_manager_reset_timers`). `dbus.UInt32` equality,
+    watch ID `0`, and `WatchFired` signature match are ruled out.
+- **Proposal summary (NOT executed; root-gated):**
+  - **Option A** (bring-up default, matching `2026-12-28 #28`):
+    `systemctl mask --now mb014-screen-blank.service`.
+  - **Option B** (if 5-min idle blanking is wanted): minimal fixed blank-only
+    daemon + hardened wrapper embedded verbatim in
+    [screen-blank-resume-fix.md](screen-blank-resume-fix.md) (arm-before-blank,
+    `RemoveWatch`, retry loop, `ActiveChanged` sync, `NameOwnerChanged`/
+    disconnect exit, `SIGUSR1` unblank, `SIGTERM`/`SIGINT` unblank+cleanup;
+    no suspend, no lock screen, no re-lock, no touch access). Host-only
+    `py_compile`, `sh -n`, and `9/9` in-memory mock tests passed (not run on
+    `deck`'s live bus). Deploy, verification (no touch tests), and rollback
+    steps are documented and marked `NOT EXECUTED`.

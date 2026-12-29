@@ -313,6 +313,7 @@ struct smb5_register {
  * @current_zone:	Currently active temperature zone
  * @lock:		Mutex protecting charger state updates
  * @ready:		True once probing and initial setup complete
+ * @monitor_only:	True to expose read-only USB telemetry without writes
  * @has_tcpm:		True if TCPM power supply is specified
  * @apsd_started:	True if APSD detection sequence has been initiated
  * @apsd_retries:	Counter for APSD polling attempts
@@ -342,6 +343,7 @@ struct smb5_chip {
 	int current_zone;
 	struct mutex lock;
 	bool ready;
+	bool monitor_only;
 	bool has_tcpm;
 	bool apsd_started;
 	unsigned int apsd_retries;
@@ -681,6 +683,35 @@ static void smb5_status_change_work(struct work_struct *work)
 	if (!chip->ready)
 		goto unlock;
 
+	if (chip->monitor_only) {
+		ret = smb5_get_prop_usb_online(chip, &online);
+		if (ret)
+			goto unlock;
+		if (!online) {
+			chip->apsd_retries = 0;
+			chip->usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+			power_supply_changed(chip->chg_psy);
+			goto unlock;
+		}
+		ret = smb5_apsd_get_charger_type(chip, &type);
+		if (ret == -EAGAIN) {
+			type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+			if (chip->apsd_retries < APSD_MAX_RETRIES) {
+				chip->apsd_retries++;
+				retry = true;
+			}
+		} else if (!ret) {
+			chip->apsd_retries = 0;
+		} else {
+			goto unlock;
+		}
+		chip->usb_type = type;
+		if (retry)
+			mod_delayed_work(system_wq, &chip->status_change_work, HZ);
+		power_supply_changed(chip->chg_psy);
+		goto unlock;
+	}
+
 	if (chip->has_tcpm) {
 		ret = smb5_supplier_property(chip, POWER_SUPPLY_PROP_ONLINE, &online);
 		if (ret)
@@ -981,6 +1012,8 @@ static void smb5_stop(void *data)
 	mutex_unlock(&chip->lock);
 	cancel_delayed_work_sync(&chip->status_change_work);
 	cancel_delayed_work_sync(&chip->policy_work);
+	if (chip->monitor_only)
+		return;
 	smb5_set_prop_charging_enabled(chip, 0);
 	regmap_update_bits(chip->regmap, chip->base + USBIN_CMD_IL,
 			   USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT);
@@ -1103,6 +1136,9 @@ static int smb5_set_property(struct power_supply *psy,
 	struct smb5_chip *chip = power_supply_get_drvdata(psy);
 	int ret = 0;
 
+	if (chip->monitor_only)
+		return -EROFS;
+
 	mutex_lock(&chip->lock);
 	if (!chip->ready) {
 		mutex_unlock(&chip->lock);
@@ -1138,6 +1174,11 @@ static int smb5_set_property(struct power_supply *psy,
 static int smb5_property_is_writable(struct power_supply *psy,
 				     enum power_supply_property psp)
 {
+	struct smb5_chip *chip = power_supply_get_drvdata(psy);
+
+	if (chip->monitor_only)
+		return 0;
+
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
@@ -1328,6 +1369,7 @@ static int smb5_probe(struct platform_device *pdev)
 	chip->dev = &pdev->dev;
 	chip->name = pdev->name;
 	mutex_init(&chip->lock);
+	chip->monitor_only = device_property_read_bool(chip->dev, "qcom,monitor-only");
 	chip->has_tcpm = device_property_present(chip->dev, "power-supplies");
 	chip->user_current_limit = CURRENT_MAX_UA;
 
@@ -1352,9 +1394,11 @@ static int smb5_probe(struct platform_device *pdev)
 				     "Couldn't get usb_in_i_uv IIO channel\n");
 	}
 
-	rc = smb5_init_hw(chip);
-	if (rc < 0)
-		return rc;
+	if (!chip->monitor_only) {
+		rc = smb5_init_hw(chip);
+		if (rc < 0)
+			return rc;
+	}
 
 	supply_config.drv_data = chip;
 	supply_config.fwnode = pdev->dev.fwnode;
@@ -1376,54 +1420,59 @@ static int smb5_probe(struct platform_device *pdev)
 		return dev_err_probe(chip->dev, PTR_ERR(chip->chg_psy),
 				     "failed to register power supply\n");
 
-	rc = power_supply_get_battery_info(chip->chg_psy, &chip->batt_info);
-	if (rc)
-		return dev_err_probe(chip->dev, rc,
-				     "Failed to get battery info\n");
-
 	INIT_DELAYED_WORK(&chip->status_change_work, smb5_status_change_work);
 	INIT_DELAYED_WORK(&chip->policy_work, smb5_policy_work);
 	rc = devm_add_action_or_reset(chip->dev, smb5_stop, chip);
 	if (rc)
 		return rc;
 
-	fv_uv = chip->batt_info->voltage_max_design_uv;
-	if (fv_uv < FLOAT_VOLTAGE_MIN_UV || fv_uv > FLOAT_VOLTAGE_MAX_UV)
-		return dev_err_probe(chip->dev, -EINVAL,
-				     "Invalid battery voltage %d uV\n", fv_uv);
-	if (fv_uv > FLOAT_VOLTAGE_CEILING_UV)
-		fv_uv = FLOAT_VOLTAGE_CEILING_UV;
-	rc = smb5_set_float_voltage(chip, fv_uv);
-	if (rc < 0)
-		return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
-	dev_info(chip->dev, "float voltage %d uV (reg 0x%02x)\n", fv_uv,
-		 (fv_uv - FLOAT_VOLTAGE_MIN_UV) / FLOAT_VOLTAGE_STEP_UV);
+	if (!chip->monitor_only) {
+		rc = power_supply_get_battery_info(chip->chg_psy, &chip->batt_info);
+		if (rc)
+			return dev_err_probe(chip->dev, rc,
+					     "Failed to get battery info\n");
 
-	rc = smb5_set_charge_current(chip,
-				     chip->batt_info->constant_charge_current_max_ua);
-	if (rc)
-		return dev_err_probe(chip->dev, rc, "Couldn't set battery current limit\n");
+		fv_uv = chip->batt_info->voltage_max_design_uv;
+		if (fv_uv < FLOAT_VOLTAGE_MIN_UV || fv_uv > FLOAT_VOLTAGE_MAX_UV)
+			return dev_err_probe(chip->dev, -EINVAL,
+					     "Invalid battery voltage %d uV\n", fv_uv);
+		if (fv_uv > FLOAT_VOLTAGE_CEILING_UV)
+			fv_uv = FLOAT_VOLTAGE_CEILING_UV;
+		rc = smb5_set_float_voltage(chip, fv_uv);
+		if (rc < 0)
+			return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
+		dev_info(chip->dev, "float voltage %d uV (reg 0x%02x)\n", fv_uv,
+			 (fv_uv - FLOAT_VOLTAGE_MIN_UV) / FLOAT_VOLTAGE_STEP_UV);
 
-	/* Configure termination current threshold and analog current-sense termination */
-	iterm_ua = chip->batt_info->charge_term_current_ua > 0 ?
-		   chip->batt_info->charge_term_current_ua : DEFAULT_TERM_CURRENT_UA;
-	rc = regmap_update_bits(chip->regmap,
-				chip->base + TCCC_CHARGE_CURRENT_TERMINATION_CFG,
-				TCCC_CHARGE_CURRENT_TERMINATION_MASK,
-				iterm_ua / CURRENT_SCALE_FACTOR);
-	if (rc < 0)
-		return dev_err_probe(chip->dev, rc, "Couldn't set charge termination current\n");
+		rc = smb5_set_charge_current(chip,
+					     chip->batt_info->constant_charge_current_max_ua);
+		if (rc)
+			return dev_err_probe(chip->dev, rc,
+					     "Couldn't set battery current limit\n");
 
-	rc = regmap_update_bits(chip->regmap,
-				chip->base + CHGR_ENG_CHARGING_CFG,
-				CHGR_ITERM_USE_ANALOG_BIT,
-				CHGR_ITERM_USE_ANALOG_BIT);
-	if (rc < 0)
-		return dev_err_probe(chip->dev, rc, "Couldn't set analog termination\n");
+		/* Configure termination current threshold and analog current-sense termination */
+		iterm_ua = chip->batt_info->charge_term_current_ua > 0 ?
+			   chip->batt_info->charge_term_current_ua : DEFAULT_TERM_CURRENT_UA;
+		rc = regmap_update_bits(chip->regmap,
+					chip->base + TCCC_CHARGE_CURRENT_TERMINATION_CFG,
+					TCCC_CHARGE_CURRENT_TERMINATION_MASK,
+					iterm_ua / CURRENT_SCALE_FACTOR);
+		if (rc < 0)
+			return dev_err_probe(chip->dev, rc,
+					     "Couldn't set charge termination current\n");
 
-	rc = smb5_init_irq(chip, &irq, "bat-ov", smb5_handle_batt_overvoltage);
-	if (rc < 0)
-		return rc;
+		rc = regmap_update_bits(chip->regmap,
+					chip->base + CHGR_ENG_CHARGING_CFG,
+					CHGR_ITERM_USE_ANALOG_BIT,
+					CHGR_ITERM_USE_ANALOG_BIT);
+		if (rc < 0)
+			return dev_err_probe(chip->dev, rc,
+					     "Couldn't set analog termination\n");
+
+		rc = smb5_init_irq(chip, &irq, "bat-ov", smb5_handle_batt_overvoltage);
+		if (rc < 0)
+			return rc;
+	}
 
 	rc = smb5_init_irq(chip, &chip->cable_irq, "usbin-plugin",
 			   smb5_handle_usb_plugin);
@@ -1447,9 +1496,11 @@ static int smb5_probe(struct platform_device *pdev)
 		return irq;
 	}
 
-	rc = smb5_init_irq(chip, &irq, "wdog-bark", smb5_handle_wdog_bark);
-	if (rc < 0)
-		return rc;
+	if (!chip->monitor_only) {
+		rc = smb5_init_irq(chip, &irq, "wdog-bark", smb5_handle_wdog_bark);
+		if (rc < 0)
+			return rc;
+	}
 
 	rc = devm_pm_set_wake_irq(chip->dev, chip->cable_irq);
 	if (rc < 0)
@@ -1457,15 +1508,20 @@ static int smb5_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, chip);
 
-	rc = smb5_set_prop_charging_enabled(chip, 1);
-	if (rc)
-		return rc;
+	if (!chip->monitor_only) {
+		rc = smb5_set_prop_charging_enabled(chip, 1);
+		if (rc)
+			return rc;
+	}
 
 	mutex_lock(&chip->lock);
 	chip->ready = true;
 	mutex_unlock(&chip->lock);
 	smb5_queue_status_work(chip);
-	schedule_delayed_work(&chip->policy_work, 0);
+	if (!chip->monitor_only)
+		schedule_delayed_work(&chip->policy_work, 0);
+	else
+		dev_info(chip->dev, "monitor-only mode: read-only USB telemetry\n");
 
 	return 0;
 }

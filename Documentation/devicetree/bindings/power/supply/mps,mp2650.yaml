@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/mps,mp2650.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Monolithic Power Systems MP2650 2-4 Cell Buck-Boost Charger
+
+maintainers:
+  - Gregor Sprint <gregor@sprintcx.de>
+
+description: |
+  The Monolithic Power Systems MP2650 is an I2C-controlled 2-4 cell buck-boost
+  battery charger.  The Linux driver performs a strictly read-only probe
+  (reading status REG13h, revision REG15h, and cell count REG07h without
+  issuing register writes to preserve OTP/bootloader configuration; the
+  latched clear-on-read fault register REG14h is left unread) and exposes
+  writable input current, charge current, and charge voltage limits via the
+  power_supply interface.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: mps,mp2650
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+    description: Interrupt output pin reporting charger status and faults.
+
+  power-supplies: true
+
+required:
+  - compatible
+  - reg
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      charger@5c {
+        compatible = "mps,mp2650";
+        reg = <0x5c>;
+      };
+    };

@@ -7,6 +7,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/panic_notifier.h>
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
 #include <linux/reboot-mode.h>
@@ -19,11 +20,18 @@
 
 #define NO_REASON_SHIFT			0
 
+static char *panic_mode;
+module_param(panic_mode, charp, 0444);
+MODULE_PARM_DESC(panic_mode,
+		 "Reboot mode (without 'mode-' prefix) written to PON_SOFT_RB_SPARE on panic");
+
 struct qcom_pon {
 	struct device *dev;
 	struct regmap *regmap;
 	u32 baseaddr;
 	struct reboot_mode_driver reboot_mode;
+	struct notifier_block panic_notifier;
+	u32 panic_magic;
 	long reason_shift;
 };
 
@@ -42,6 +50,20 @@ static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
 		dev_err(pon->dev, "update reboot mode bits failed\n");
 
 	return ret;
+}
+
+static int qcom_pon_panic_notify(struct notifier_block *nb,
+				 unsigned long action, void *data)
+{
+	struct qcom_pon *pon = container_of(nb, struct qcom_pon, panic_notifier);
+
+	qcom_pon_reboot_mode_write(&pon->reboot_mode, pon->panic_magic);
+	return NOTIFY_DONE;
+}
+
+static void qcom_pon_unregister_panic(void *data)
+{
+	atomic_notifier_chain_unregister(&panic_notifier_list, data);
 }
 
 static int qcom_pon_probe(struct platform_device *pdev)
@@ -77,6 +99,26 @@ static int qcom_pon_probe(struct platform_device *pdev)
 		if (error) {
 			dev_err(&pdev->dev, "can't register reboot mode\n");
 			return error;
+		}
+
+		if (panic_mode && panic_mode[0]) {
+			char prop[128];
+			u32 magic;
+
+			if (snprintf(prop, sizeof(prop), "mode-%s", panic_mode) < sizeof(prop) &&
+			    !device_property_read_u32(&pdev->dev, prop, &magic)) {
+				pon->panic_magic = magic;
+				pon->panic_notifier.notifier_call = qcom_pon_panic_notify;
+				atomic_notifier_chain_register(&panic_notifier_list,
+							       &pon->panic_notifier);
+				error = devm_add_action_or_reset(&pdev->dev,
+								 qcom_pon_unregister_panic,
+								 &pon->panic_notifier);
+				if (error)
+					return error;
+			} else {
+				dev_warn(&pdev->dev, "unknown panic_mode '%s'\n", panic_mode);
+			}
 		}
 	}
 
