@@ -28,6 +28,7 @@ Measured on one `CPH2207EEA` (unit `mb014`), kernel `7.3.9-g626df16b475b` (branc
 | ✅ | Wi-Fi | QCA6390 `ath11k`; scan `66–71` BSS; WPA2 profile connected, reboot-persistent, `metric 400` default route (`2026-12-20`) | Roaming/soak |
 | ⚪ | Bluetooth | `uart6` (`serial@998000`) + `qcom,qca6390-bt` serdev DTS landed (`#26`, build-only; device bring-up pending host step); bindings validated (dtschema, DTS unchanged since `2026-12-21`); firmware & `bluez` staged unprivileged ([Documentation/cph2207/bluetooth-firmware-staging.md](bluetooth-firmware-staging.md), `e73e0e87a334`) | Root install into `/lib/firmware/qca`, `bluez` install, `fastboot boot`, `hci0`/rfkill verification (pending root / external host) |
 | ✅ | GPU | Adreno 650 GLES2 + dmabuf rendering in `keel`; post-root `a650_sqe.fw`/`a650_gmu.bin` loaded, zero faults/hangchecks (`2026-12-20`) | Vulkan |
+| 🟡 | Host `tmpfs`/OOM guard | Docs-only (`#30`, `2026-12-29`): supervisor reclaimed `4.8G` of stale `/tmp` build trees (`/tmp` `4.9G -> 110M`, live `134.1M`/`5.6G`, no data loss); disk-backed build path (`O=/var/tmp/mb014-build/...`) and cross-references recorded ([tmpfs-oom-guard.md](tmpfs-oom-guard.md)) | Root-gated hardening proposed, not applied: `openclaw-gateway.service` `MemoryHigh`/`MemoryMax`/`OOMScoreAdjust`, optional `user-10000.slice` cap, `tmp.mount` size cap, `tmpfiles.d` `2d` rule ([status-details.md](status-details.md), `2026-12-29 #30`) |
 
 ## 🖥️ Display and input
 

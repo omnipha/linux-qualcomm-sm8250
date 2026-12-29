@@ -30,6 +30,8 @@ dt-validate -m -u Documentation/devicetree/bindings \
 # exit 0 (40 output lines, 6 top-level findings: 3 error, 3 warning)
 ```
 
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-dtb-findings` invocations above are kept verbatim. For new `mb014` runs, use a disk-backed directory such as `O=/var/tmp/mb014-build/...` instead of RAM-backed `/tmp`. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
 > Note on exit status: `dtschema 2026.12` (`dtschema.dtb_validate.main()`) returns `None` (`sys.exit(None)` → exit `0`) even when diagnostics are printed, so unmasked `dt-validate` exits `0` independently of `scripts/Makefile.dtbs:74`'s `|| true`. Finding levels below (`error` vs `warning`) and types (`validation` vs `unmatched`) come directly from `--json-output`.
 
 ### All 6 findings (exact count matched)
@@ -97,6 +99,8 @@ make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 CHECK_DTBS=y \
 # exit 0
 ```
 
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-dtb-findings` path kept verbatim; use `O=/var/tmp/mb014-build/...` for new `mb014` runs. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
 | DTB | Total findings | Findings matching CPH2207 |
 |---|---|---|
 | `sm8250-mtp.dtb` | `5` | #2 (`fuel-gauge@4000` regex), #4 (`qcom,pm8150b-charger` unmatched), #5 (`qcom,pm8150b-fg` unmatched) |
@@ -136,6 +140,8 @@ dt-validate -m -s /tmp/cph2207-dtb-findings/Documentation/devicetree/bindings/pr
   /tmp/cph2207-dtb-findings/arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dtb
 # exit 0 (0 output lines)
 ```
+
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-dtb-findings` paths kept verbatim; use `O=/var/tmp/mb014-build/...` for new `mb014` runs. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
 
 - **Output DTB:** `arch/arm64/boot/dts/qcom/sm8250-oppo-cph2207.dtb`, `123527` bytes (`+8` bytes vs `123519` bytes pre-edit, for `key-` on two node names), SHA-256 `2ea832166063be437bab654f50e75554b0634a7ff0f660efaf52ca67afb3d4b6`.
 - **Target nodes confirmed present in decompiled DTB with `0` findings:** `charger@5c`, `fuel-gauge@55`, `battery`, `bluetooth`, `serial@998000`, plus `key-vol-up` and `key-vol-down` under `gpio-keys`.
@@ -200,6 +206,8 @@ make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
 # exit 0 (CHKDT, LINT, STYLE, DTEX, DTC [C])
 ```
 
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-dtb-findings` paths in Result 4 kept verbatim; use `O=/var/tmp/mb014-build/...` for new `mb014` runs. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
 ### Before / after DTB validation (`dt-validate -m -u`, `--json-output`)
 
 ```sh
@@ -249,6 +257,8 @@ make O=/tmp/cph2207-dtb-findings ARCH=arm64 LLVM=1 dt_binding_check \
   DT_SCHEMA_FILES="input/touchscreen/samsung,s6sy761.yaml"
 # exit 0 (SCHEMA, CHKDT, LINT, STYLE, DTEX, DTC [C])
 ```
+
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-dtb-findings` paths in Result 5 kept verbatim; use `O=/var/tmp/mb014-build/...` for new `mb014` runs. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
 
 ### Before / after DTB validation (`dt-validate -m -u`, `--json-output`)
 

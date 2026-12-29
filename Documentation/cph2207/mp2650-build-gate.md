@@ -21,6 +21,8 @@ make O=/tmp/cph2207-mp2650-build ARCH=arm64 LLVM=1 W=1 -j8 \
 # exit 0 (full log: /tmp/cph2207-mp2650-build.log)
 ```
 
+> **Build-path note (issue `#30`):** Historical `O=/tmp/cph2207-mp2650-build` invocations above are kept verbatim. On `mb014`, `/tmp` is RAM-backed `tmpfs` (`5.6G` on a swapless `11.4 GiB` board); do not reuse `O=/tmp/...` — use a disk-backed directory such as `O=/var/tmp/mb014-build/...`. See [tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
 - **Kernel release:** `7.3.9-gebc1c32c6ee5`
 - **Key `.config` options verified:**
   - `CONFIG_EFI_ZBOOT=y`

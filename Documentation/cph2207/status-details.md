@@ -2817,3 +2817,71 @@ subsection is retained unchanged as the pre-push record.
   - `mb014-screen-blank.service`: `enabled` and `active` (`#28` blanked-panel
     gate unchanged; no panel-visual observation claimed).
   - ADSP remains firmware-gated; no device-side audio claim is made.
+
+## 2026-12-29 #30 — Host-side `tmpfs`/OOM guard for the build path (docs-only)
+
+Host-side documentation and root-gated proposal work on branch `mb014-bringup`
+(base HEAD `82c408fbb3da`, `uid=10000`, `sudo -n` `rc=1`, no root, no `sudo`,
+no flashing, no `fastboot`, no reboot, no `dmesg`, no service
+start/stop/restart/enable/disable, no sysfs/sysctl writes, no display,
+lock-screen, suspend, USB data mode, or touch changes). Full record and
+copy-pasteable unexecuted proposals are in
+[tmpfs-oom-guard.md](tmpfs-oom-guard.md).
+
+### Supervisor-measured incident evidence (`2026-12-29`)
+
+- `findmnt -no FSTYPE,SIZE,USED,AVAIL /tmp` -> `tmpfs 5.6G 4.8G 755.4M`
+  (87 % full, RAM-backed; `free -m` Swap 0; `MemTotal` `11687380 kB`).
+- Stale out-of-tree build trees at fill time:
+  - `/tmp/cph2207-mp2650-build` `4.5G` (`2026-12-21 02:30`)
+  - `/tmp/cph2207-pwr-build` `104M`
+  - `/tmp/cph2207-bt-build` `104M`
+  - `/tmp/cph2207-dtb-findings` `32M`
+  - `/tmp/cph2207-dtschema-check` `30M`
+  - `/tmp/sup-dtbtest` `30M`
+- Journal `2026-12-29 11:35-11:39 UTC` (6 lines reported; 4 verbatim lines
+  captured):
+  - `A process of this unit has been killed by the OOM killer`
+  - `openclaw-gateway.service: Main process exited, code=killed, status=9/KILL`
+  - `openclaw-gateway.service: Consumed 15h 44min 43.017s CPU time, 9.7G memory peak`
+  - `tmux-spawn-a332e284-...scope: Failed with result 'oom-kill'`
+- Worker session lost: `run.exit` = `137`, `run.pipeline` = `0 137 0 0`,
+  `sprintcx-agy status` -> `{"state":"absent","reasons":["no-session"]}`.
+- Gateway restart facts: `systemctl --user show openclaw-gateway.service` ->
+  `NRestarts=1`, `ActiveEnterTimestamp=Tue 2026-12-29 11:37:45 UTC`.
+
+### Supervisor mitigation and live re-read (`2026-12-29`)
+
+- The supervisor reclaimed `4.8G` of stale `/tmp` build trees (the six trees
+  listed above) with **no data loss**.
+- Supervisor-reported post-cleanup delta: `/tmp` `4.9G -> 110M (2 %)`,
+  `MemAvailable` `3.9G -> 9.2G`, kernel worktree unaffected
+  (`git status --porcelain` empty, HEAD `82c408fbb3da` ==
+  `origin/mb014-bringup`).
+- Live re-read (`uid=10000`, `2026-12-29`):
+  - `findmnt -no FSTYPE,SIZE,USED,AVAIL /tmp`: `tmpfs  5.6G 134.1M  5.4G`
+    (`3%` used via `df -h /tmp`; `/tmp` near-empty; `/tmp/cph2207-audio` `30M`
+    from `2026-12-28 04:53` remains untouched).
+  - `free -m`: `Mem: 11413 total, 3412 used, 5562 free, 306 shared, 2979
+    buff/cache, 8000 available`; `Swap: 0 0 0`.
+  - `systemctl --user show openclaw-gateway.service -p NRestarts -p ActiveEnterTimestamp`:
+    `NRestarts=1`, `ActiveEnterTimestamp=Tue 2026-12-29 11:37:45 UTC`.
+  - `boot_id`: `7e4a724c-b619-47d7-a5dd-32b1510a8dfb` (unchanged, no reboot).
+
+### Build-path guidance and unexecuted hardening proposals
+
+- Disk-backed alternative verified writable by `uid=10000` (read-only check,
+  nothing moved/deleted outside `/tmp`): `/var/tmp/mb014-build/<name>` (and
+  private option `$HOME/.cache/mb014-build/<name>`) on `/dev/sda11`
+  (`221G` total, `15G` used, `196G` avail, `7%`, `ext4 rw`).
+- Cross-references pointing at [tmpfs-oom-guard.md](tmpfs-oom-guard.md) added
+  near `O=/tmp/...` invocations in [mp2650-build-gate.md](mp2650-build-gate.md)
+  and [dtb-pre-existing-findings.md](dtb-pre-existing-findings.md) without
+  rewriting historical measurements.
+- Proposed only (not written, not applied, root/restart-gated):
+  `openclaw-gateway.service` `MemoryHigh=5G`/`MemoryMax=6G`/`OOMScoreAdjust=500`
+  (currently `infinity`/`infinity`/`200`), optional `user-10000.slice`
+  `MemoryHigh=8G`/`MemoryMax=9G`, `/etc/tmpfiles.d/tmp.conf` `2d` age rule
+  (preserving `/etc/tmpfiles.d/omnipha-ui.conf`; `tmpfiles.d(5)` has no
+  byte-size cleanup rule), and `/etc/systemd/system/tmp.mount.d/10-size.conf`
+  `size=1G` cap.
