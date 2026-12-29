@@ -2885,3 +2885,74 @@ copy-pasteable unexecuted proposals are in
   (preserving `/etc/tmpfiles.d/omnipha-ui.conf`; `tmpfiles.d(5)` has no
   byte-size cleanup rule), and `/etc/systemd/system/tmp.mount.d/10-size.conf`
   `size=1G` cap.
+
+### 2026-12-29 — #28 `mb014-screen-blank` resume failure analysis and blank-only fix proposal (docs-only)
+
+Host-only analysis and unexecuted root-gated proposal on branch `mb014-bringup`
+(base HEAD `45e444a35221`, `uid=10000`, `sudo -n` `rc=1`; no writes outside the
+worktree, no `systemctl` state changes, no signals to PID `622290` or PID `489`,
+no state-changing D-Bus calls, no reboot, no display/backlight/touch/lock-screen/
+suspend/USB changes). Full verbatim evidence, embedded scripts, deploy steps,
+and rollback live in
+[screen-blank-resume-fix.md](screen-blank-resume-fix.md).
+
+- **Measured incident & live state facts (`2026-12-29T12:20Z–12:22Z`, `CPH2207EEA`, unit `mb014`, kernel `7.3.9-g626df16b475b`, `boot_id` `7e4a724c-b619-47d7-a5dd-32b1510a8dfb`):**
+  - `mb014-screen-blank.service`: `enabled`, `active (running)` since
+    `Mon 2026-12-21 18:20:05 UTC`, `MainPID=622290`, `NRestarts=0`,
+    `CPUUsageNSec=266840000`, `145` voluntary context switches (`State: S`),
+    `FragmentPath=/etc/systemd/system/mb014-screen-blank.service`,
+    `ExecStart=/usr/local/bin/mb014-screen-blank.sh` (`432` B, `0755 root:root`,
+    SHA-256 `2299a073...7cd3`) -> `exec`
+    `/usr/local/bin/mb014-screen-blank.py` (`2952` B, `0755 root:root`,
+    SHA-256 `44b99c8a...73e6`).
+  - Unprivileged `journalctl -u mb014-screen-blank.service --since "2026-12-21"`
+    exits `0` with `91` lines from the pre-root failed attempts
+    (`18:17:39..18:18:39`: `ModuleNotFoundError: No module named 'dbus'`,
+    `AccessDenied: Failed to connect to socket /run/omnipha/bus`,
+    `cannot open /proc/489/environ: Permission denied`, and X11 autolaunch
+    fallback). Entries for root `MainPID=622290` return `-- No entries --`
+    under `uid=10000` (root journal remains root-gated).
+  - `/run/omnipha` is `0700 root:root`; `uid=10000`'s session bus
+    (`/run/user/10000/bus`) answers `org.gnome.ScreenSaver.GetActive` and
+    `org.gnome.Mutter.IdleMonitor.GetIdletime` with `ServiceUnknown`.
+  - **Live sysfs discrepancy vs `2026-12-28 #28` / supervisor `12:1xZ` context:**
+    while `2026-12-28T02:45:30Z` recorded `card1-DSI-1` `disabled`/`dpms=Off`,
+    `bl_power=4` (mtime `2026-12-21 18:20:49.93Z`), `actual_brightness` `EINVAL`,
+    and `fb0/blank=4`, live reads at `2026-12-29T12:20:01Z` (re-confirmed
+    `12:20:32Z` and `12:22:03Z`) show `card1-DSI-1` `connected`/`enabled`/
+    `dpms=On`, `bl_power=0` (inode mtime `2026-12-29 11:41:31.286379251 +0000`),
+    `brightness=400`, `actual_brightness=400`, `fb0/blank=4` (`show_blank`
+    reports cached `fb_info->blank`, not DRM/Wayland atomic DPMS), and
+    incrementing IRQs (`msm` `8365 -> 8383`, `dsi_isr` `2686 -> 2696`). What
+    changed `bl_power` `4 -> 0` is unverified unprivileged; `PID 622290` did
+    not re-blank the panel over the >40 min since `11:41:31Z`.
+- **Root-cause defects & hypotheses:**
+  - Proven in `mb014-screen-blank.py`: `set_active(True)` (`L76`) runs before
+    `arm_active_watch()` (`L78`), `my_watch = 0` (`L77`) never calls
+    `RemoveWatch` (leaking idle watches because `deck`'s
+    `idle_notification_idled_cb` does not auto-remove them), `AddUserActiveWatch`
+    failure (`L66–69`) returns silently with zero watches armed and no
+    retry/unblank/exit (`bus.get_object` at `L51`/`L63` sits outside `try:`),
+    `SetActive(False)` is reachable only from `WatchFired(resume_watch)` (no
+    `ActiveChanged` sync, no `SIGTERM`/`SIGUSR1` handler, no
+    `NameOwnerChanged`/disconnect exit, stale `screensaver` proxy cache), and
+    `mb014-screen-blank.sh:5` exports empty `DBUS_SESSION_BUS_ADDRESS` on error.
+  - Hypotheses pending root journal: **H1** (`AddUserActiveWatch`/proxy failure
+    stranding both watch IDs at `0`), **H2** (`ext_idle_notification_v1(0)`
+    never emitted `resumed` without `wl_seat` input or after power-down), and
+    **H3** (`deck` `self->active` desync / external wake bypassing daemon;
+    `/usr/libexec/deck` already carries `06dc1b1` `on_power_button_pressed` and
+    `1bf20ef` `phosh_idle_manager_reset_timers`). `dbus.UInt32` equality,
+    watch ID `0`, and `WatchFired` signature match are ruled out.
+- **Proposal summary (NOT executed; root-gated):**
+  - **Option A** (bring-up default, matching `2026-12-28 #28`):
+    `systemctl mask --now mb014-screen-blank.service`.
+  - **Option B** (if 5-min idle blanking is wanted): minimal fixed blank-only
+    daemon + hardened wrapper embedded verbatim in
+    [screen-blank-resume-fix.md](screen-blank-resume-fix.md) (arm-before-blank,
+    `RemoveWatch`, retry loop, `ActiveChanged` sync, `NameOwnerChanged`/
+    disconnect exit, `SIGUSR1` unblank, `SIGTERM`/`SIGINT` unblank+cleanup;
+    no suspend, no lock screen, no re-lock, no touch access). Host-only
+    `py_compile`, `sh -n`, and `9/9` in-memory mock tests passed (not run on
+    `deck`'s live bus). Deploy, verification (no touch tests), and rollback
+    steps are documented and marked `NOT EXECUTED`.
